@@ -33,8 +33,8 @@ jobs:
     timeout-minutes: 35
     env:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' }}
-      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b' }}
+      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b' }}
+      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' }}
       NVIDIA_VISION_MODEL: ${{ vars.NVIDIA_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}
       TOKENROUTER_BASE_URL: ${{ secrets.TOKENROUTER_BASE_URL }}
       TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
@@ -99,5 +99,6 @@ jobs:
           retention-days: 14
           path: |
             .tmp/verify/**/*.png
+            registry/previews/**/*.webp
             registry/previews/**/*.png
             registry/templates/*/*.zip

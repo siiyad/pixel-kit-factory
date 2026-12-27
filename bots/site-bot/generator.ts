@@ -16,7 +16,6 @@ import {
   createLogger,
   ensureTrailingNewline,
   evaluateTemplateWithVision,
-  extractVisualInspirationMetrics,
   loadRuntimeConfig,
   normalizeOwnerRepo,
   publishDraftPr,
@@ -41,6 +40,7 @@ import {
   type SiteSectionName,
 } from './prompts.js';
 import { createTemplateStarterZip } from './bundler.js';
+import { extractDesignTokensWithCdp } from './extract-blueprint.js';
 import { getOfflineSiteFixture } from './offline-fixtures.js';
 
 const logger = createLogger('site-bot');
@@ -52,6 +52,7 @@ export interface SiteBotJob {
   refUrl?: string;
   repo?: string;
   tags?: string[];
+  prLabels?: string[];
   noPush?: boolean;
   config?: RuntimeConfig;
   router?: LlmRouter;
@@ -100,7 +101,7 @@ export function TemplatePage() {
   return (
     <div
       data-template-root="${toKebabSlug(displayName)}"
-      className="min-h-screen w-full bg-[#060010] text-[#f4f2f8]"
+      className="min-h-screen w-full bg-[#060913] text-[#F2F5FA]"
       style={{ overflowX: 'clip', fontFamily: '"Instrument Sans", system-ui, sans-serif' }}
     >
       <Navbar />
@@ -242,7 +243,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
       throw new Error(`Offline site smoke Step 2 Playwright failed:\n${step2.errors.join('\n')}`);
     }
 
-    const previews = copyPreviewScreenshots({
+    const previews = await copyPreviewScreenshots({
       repoRoot: job.repoRoot,
       slug: fixture.slug,
       sourceFiles: [step2.screenshots.desktop, step2.screenshots.mobile],
@@ -358,8 +359,8 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
   const selectedComponents = selectRegistryComponents(job.repoRoot, 5);
   const styleDesc = job.style || `Modern dark editorial showcase inspired by ${job.repo ?? slug}`;
   const refMetrics = job.refUrl
-    ? await extractVisualInspirationMetrics(job.refUrl).catch((err) => {
-        logger.warn('Could not read --ref metadata; continuing from scratch.', err);
+    ? await extractDesignTokensWithCdp(job.refUrl).catch((err) => {
+        logger.warn('Could not extract CDP tokens from --ref; continuing from scratch.', err);
         return null;
       })
     : null;
@@ -580,7 +581,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
         slug,
         plan.displayName,
         sourceUrl,
-        `Vision score ${verdict.overallScore}/10 < 8 after ${repairPasses} repair pass(es).`,
+        `Vision score ${verdict.overallScore}/10 < 8.5 after ${repairPasses} repair pass(es).`,
       );
     }
 
@@ -611,7 +612,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
     return discardTemplate(job, slug, plan.displayName, sourceUrl, 'Verification loop ended without a passing verdict.');
   }
 
-  const previews = copyPreviewScreenshots({
+  const previews = await copyPreviewScreenshots({
     repoRoot: job.repoRoot,
     slug,
     sourceFiles: [path.join(previewTmpDir, 'desktop.png'), path.join(previewTmpDir, 'mobile.png')],
@@ -636,6 +637,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
     githubRepository: config.githubRepository,
     githubToken: config.githubToken,
     noPush: job.noPush,
+    labels: job.prLabels ?? ['ready-for-review'],
     stagePaths: [
       `registry/templates/${slug}`,
       `registry/previews/${slug}`,

@@ -60,10 +60,10 @@ async function main(): Promise<void> {
     let builtCount = 0;
     const results = [];
 
-    // Interleave original concepts and MIT candidates
+    // MIT-first pure open-source repos, followed by original concepts (strictly sequential, limit=1 default)
     const queue = [
-      ...catalog.concepts.map((item) => ({ kind: 'create' as const, item })),
       ...catalog.mitCandidates.map((item) => ({ kind: 'mit' as const, item })),
+      ...catalog.concepts.map((item) => ({ kind: 'create' as const, item })),
     ];
 
     for (const entry of queue) {

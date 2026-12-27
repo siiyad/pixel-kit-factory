@@ -197,6 +197,7 @@ export const PixelKitPrMetaSchema = z.object({
       variancePercent: z.number().optional(),
       t100ToT900DiffPercent: z.number().optional(),
       t900ToHoverDiffPercent: z.number().optional(),
+      propChangeDiffPercent: z.number().optional(),
       desktopOverflowPx: z.number().optional(),
       mobileOverflowPx: z.number().optional(),
     }),
@@ -212,7 +213,7 @@ export const PixelKitPrMetaSchema = z.object({
 });
 export type PixelKitPrMeta = z.infer<typeof PixelKitPrMetaSchema>;
 
-export const ComponentCorePayloadSchema = z.object({
+export const ComponentPass1PayloadSchema = z.object({
   slug: z.string().min(1),
   displayName: z.string().min(1),
   description: z.string().min(12),
@@ -221,6 +222,20 @@ export const ComponentCorePayloadSchema = z.object({
   tsTwCode: z.string().min(120),
   demoCode: z.string().min(80),
   propsSchema: z.array(PropControlSchema).min(4).max(6),
+});
+export type ComponentPass1Payload = z.infer<typeof ComponentPass1PayloadSchema>;
+
+export const ComponentPass2PayloadSchema = z.object({
+  jsTwCode: z.string().min(100),
+  tsCssCode: z.string().min(100),
+  tsCssStyles: z.string().min(40),
+  jsCssCode: z.string().min(100),
+  jsCssStyles: z.string().min(40),
+  promptMd: z.string().min(120),
+});
+export type ComponentPass2Payload = z.infer<typeof ComponentPass2PayloadSchema>;
+
+export const ComponentCorePayloadSchema = ComponentPass1PayloadSchema.extend({
   promptMd: z.string().min(80),
 });
 export type ComponentCorePayload = z.infer<typeof ComponentCorePayloadSchema>;

@@ -12,9 +12,12 @@ function makeConfig(overrides: Partial<RuntimeConfig> = {}): RuntimeConfig {
     nvidiaFallbackModel: 'qwen/qwen3-coder-480b-a35b-instruct',
     nvidiaVisionModel: 'meta/llama-3.2-90b-vision-instruct',
     nvidiaEnableThinking: 'auto',
+    groqBaseUrl: 'https://api.groq.com/openai/v1',
+    groqModel: 'openai/gpt-oss-120b',
     tokenRouterBaseUrl: 'https://tokenrouter.example/v1',
     tokenRouterApiKey: 'sk-tokenrouter-test-1234567890',
     tokenRouterModel: 'deepseek-chat',
+    deepseekModel: 'deepseek-chat',
     geminiApiKey: 'AIzaSyTestKey12345678901234567890',
     geminiTextModel: 'gemini-3.8-flash',
     geminiVisionModel: 'gemini-3.8-flash',
@@ -30,6 +33,8 @@ function makeConfig(overrides: Partial<RuntimeConfig> = {}): RuntimeConfig {
     ...overrides,
   };
 }
+
+const routerBase = () => ({ rateLimiter: fastLimiter(), cooldownLedger: null as null });
 
 function fastLimiter(): TokenBucketRateLimiter {
   return new TokenBucketRateLimiter({ rpm: 120, minJitterMs: 0, maxJitterMs: 0 });
@@ -47,7 +52,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig(),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
     });
 
     const result = await router.generateText({
@@ -84,7 +89,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig(),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
       geminiClient: geminiMock as never,
     });
 
@@ -109,7 +114,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig({ tokenRouterBaseUrl: undefined, tokenRouterApiKey: undefined }),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
     });
 
     const res = await router.generateText({ systemPrompt: 'sys', userPrompt: 'usr' });
@@ -125,7 +130,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig({ maxLlmCallsPerRun: 1 }),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
     });
 
     await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
@@ -164,7 +169,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig(),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
       geminiClient: geminiMock as never,
       sleepFn: async (ms) => {
         sleeps.push(ms);
@@ -203,7 +208,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig(),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
     });
 
     const res = await router.generateText({ systemPrompt: 's', userPrompt: 'u', reasoningEffort: 'high' });
@@ -235,7 +240,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig(),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
     });
 
     const r1 = await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
@@ -265,7 +270,7 @@ describe('llm-router', () => {
     const router = new LlmRouter({
       config: makeConfig({ tokenRouterBaseUrl: undefined, tokenRouterApiKey: undefined }),
       fetchFn: fetchMock,
-      rateLimiter: fastLimiter(),
+      ...routerBase(),
       timeoutMs: 80,
     });
 

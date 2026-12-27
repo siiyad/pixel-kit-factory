@@ -1,4 +1,4 @@
-import type { ComponentMeta } from '../shared/index.js';
+import { buildAZVibeCoderPromptTemplate, type ComponentMeta } from '../shared/index.js';
 
 export interface OfflineComponentBundle {
   pascalName: string;
@@ -119,7 +119,7 @@ ${FRAGMENT_SHADER}
 function hexToRgbTuple(hex: string): [number, number, number] {
   const clean = hex.trim().replace(/^#/, '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.22, 0.95, 0.78];
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.23, 0.51, 0.96];
   const r = Number.parseInt(full.slice(0, 2), 16) / 255;
   const g = Number.parseInt(full.slice(2, 4), 16) / 255;
   const b = Number.parseInt(full.slice(4, 6), 16) / 255;
@@ -130,8 +130,8 @@ export function AuroraCaustics({
   speed = 1.0,
   intensity = 1.15,
   warp = 1.9,
-  primaryColor = '#38f2c8',
-  secondaryColor = '#3c8c9e',
+  primaryColor = '#3B82F6',
+  secondaryColor = '#0D9488',
   interactive = true,
   className = '',
 }: AuroraCausticsProps) {
@@ -188,7 +188,7 @@ export function AuroraCaustics({
       uWarp: { value: warp },
       uPrimaryColor: { value: hexToRgbTuple(primaryColor) },
       uSecondaryColor: { value: hexToRgbTuple(secondaryColor) },
-      uBaseColor: { value: hexToRgbTuple('#060010') },
+      uBaseColor: { value: hexToRgbTuple('#060913') },
     };
     uniformsRef.current = uniforms;
 
@@ -274,7 +274,7 @@ export function AuroraCaustics({
     <div
       ref={containerRef}
       data-component-root="aurora-caustics"
-      className={\`relative h-full w-full overflow-hidden bg-[#060010] \${className}\`}
+      className={\`relative h-full w-full overflow-hidden bg-[#060913] \${className}\`}
     />
   );
 }
@@ -303,7 +303,8 @@ function buildCssStyles(): string {
   height: 100%;
   min-height: 240px;
   overflow: hidden;
-  background-color: #060010;
+  border-radius: 24px;
+  background-color: #060913;
   contain: layout paint style;
 }
 
@@ -325,7 +326,7 @@ function buildTsCssSource(): string {
   return `import './AuroraCaustics.css';
 ${buildSharedTsTwSource()
   .replace(
-    'className={`relative h-full w-full overflow-hidden bg-[#060010] ${className}`}',
+    'className={`relative h-full w-full overflow-hidden bg-[#060913] ${className}`}',
     'className={`pk-aurora-caustics ${className}`}',
   )}`;
 }
@@ -343,30 +344,31 @@ function buildDemoSource(): string {
 
 export default function AuroraCausticsDemo(props: AuroraCausticsProps) {
   return (
-    <div className="relative h-[calc(100vh-61px)] min-h-[420px] w-full overflow-hidden bg-[#060010]">
+    <div className="relative h-[calc(100vh-61px)] min-h-[420px] w-full overflow-hidden bg-[#060913]">
       <AuroraCaustics
         speed={props.speed ?? 1.0}
         intensity={props.intensity ?? 1.2}
         warp={props.warp ?? 1.9}
-        primaryColor={props.primaryColor ?? '#38f2c8'}
-        secondaryColor={props.secondaryColor ?? '#3c8c9e'}
+        primaryColor={props.primaryColor ?? '#3B82F6'}
+        secondaryColor={props.secondaryColor ?? '#0D9488'}
         interactive={props.interactive ?? true}
       />
       <div className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center px-6 text-center">
         <div
-          className="flex flex-col items-center rounded-2xl px-8 py-6"
+          className="flex flex-col items-center rounded-[24px] px-8 py-6 backdrop-blur-xl"
           style={{
-            background:
-              'radial-gradient(ellipse at center, rgba(6, 0, 16, 0.72) 0%, rgba(6, 0, 16, 0.36) 58%, rgba(6, 0, 16, 0) 100%)',
+            background: 'rgba(13, 19, 36, 0.56)',
+            border: '1px solid rgba(255, 255, 255, 0.14)',
+            boxShadow: 'inset 0 1px 0 rgba(255, 255, 255, 0.18)',
           }}
         >
           <h2
-            className="text-4xl font-bold tracking-tight text-[#f4f2f8] sm:text-6xl"
+            className="text-4xl font-bold tracking-tight text-[#F2F5FA] sm:text-6xl"
             style={{ fontFamily: '"Syne", system-ui, sans-serif' }}
           >
             Aurora Caustics
           </h2>
-          <p className="mt-4 max-w-md text-sm leading-relaxed text-[#e6e1f2] sm:text-base">
+          <p className="mt-4 max-w-md text-sm leading-relaxed text-[#9BA8BF] sm:text-base">
             Domain-warped FBM liquid caustics rendered live on WebGL2 with damped pointer lensing.
           </p>
         </div>
@@ -381,6 +383,16 @@ export function getOfflineShaderFixture(): OfflineComponentBundle {
   const tsTw = buildSharedTsTwSource();
   const jsTw = buildJsTwSource();
   const css = buildCssStyles();
+  const propsSchema: ComponentMeta['propsSchema'] = [
+    { name: 'speed', label: 'Flow Speed', type: 'number', defaultValue: 1.0, min: 0.2, max: 3.0, step: 0.1 },
+    { name: 'intensity', label: 'Caustic Intensity', type: 'number', defaultValue: 1.2, min: 0.4, max: 2.0, step: 0.1 },
+    { name: 'warp', label: 'Domain Warp', type: 'number', defaultValue: 1.9, min: 0.8, max: 3.5, step: 0.1 },
+    { name: 'primaryColor', label: 'Primary Accent', type: 'color', defaultValue: '#3B82F6' },
+    { name: 'secondaryColor', label: 'Secondary Tone', type: 'color', defaultValue: '#0D9488' },
+    { name: 'interactive', label: 'Pointer Lensing', type: 'boolean', defaultValue: true },
+  ];
+  const description =
+    'Real-time OGL WebGL2 domain-warped FBM liquid caustics shader with pointer-reactive gravitational lensing, DPR cap <= 2, ResizeObserver, and full context disposal.';
 
   return {
     pascalName: 'AuroraCaustics',
@@ -397,40 +409,27 @@ export function getOfflineShaderFixture(): OfflineComponentBundle {
       slug: 'aurora-caustics',
       displayName: 'Aurora Caustics',
       category: 'Backgrounds',
-      description:
-        'Real-time OGL WebGL2 domain-warped FBM liquid caustics shader with pointer-reactive gravitational lensing, DPR cap <= 2, ResizeObserver, and full context disposal.',
+      description,
       tags: ['ogl', 'webgl2', 'glsl', 'caustics', 'shader', 'background'],
       dependencies: ['ogl'],
       license: 'MIT',
       attribution: null,
       sourceUrl: null,
-      propsSchema: [
-        { name: 'speed', label: 'Flow Speed', type: 'number', defaultValue: 1.0, min: 0.2, max: 3.0, step: 0.1 },
-        { name: 'intensity', label: 'Caustic Intensity', type: 'number', defaultValue: 1.2, min: 0.4, max: 2.0, step: 0.1 },
-        { name: 'warp', label: 'Domain Warp', type: 'number', defaultValue: 1.9, min: 0.8, max: 3.5, step: 0.1 },
-        { name: 'primaryColor', label: 'Primary Accent', type: 'color', defaultValue: '#38f2c8' },
-        { name: 'secondaryColor', label: 'Secondary Tone', type: 'color', defaultValue: '#3c8c9e' },
-        { name: 'interactive', label: 'Pointer Lensing', type: 'boolean', defaultValue: true },
-      ],
+      propsSchema,
       bundleKB: 0,
       createdAt: new Date().toISOString(),
     },
-    promptMd: `# Aurora Caustics — AI Blueprint
-
-Build an original full-bleed WebGL2 liquid caustics background in React 19 using **OGL** (\`Renderer\`, \`Triangle\`, \`Program\`, \`Mesh\`).
-
-## Architecture Requirements
-- Fragment shader uses 5-octave domain-warped FBM noise with \`uTime\`, \`uResolution\`, \`uMouse\`, \`uSpeed\`, \`uIntensity\`, \`uWarp\`, \`uPrimaryColor\`, \`uSecondaryColor\`, and \`uBaseColor\` (\`#060010\`).
-- Cap pixel ratio with \`Math.min(window.devicePixelRatio || 1, 2)\`.
-- Use \`ResizeObserver\` on the container element to sync renderer dimensions and \`uResolution\`.
-- Smooth pointer tracking via linear damping in \`requestAnimationFrame\`.
-- Respect \`prefers-reduced-motion: reduce\` by rendering a single static frame.
-- On unmount: \`cancelAnimationFrame\`, disconnect \`ResizeObserver\`, remove listeners, invoke \`WEBGL_lose_context.loseContext()\`, and remove the canvas.
-
-## Install
-\`\`\`bash
-npm install ogl
-\`\`\`
-`,
+    promptMd: buildAZVibeCoderPromptTemplate({
+      displayName: 'AuroraCaustics',
+      slug: 'aurora-caustics',
+      category: 'Backgrounds',
+      description,
+      dependencies: ['ogl'],
+      license: 'MIT',
+      propsSchema,
+      tsTwCode: tsTw,
+      cssHint:
+        'Standalone `TS-CSS` and `JS-CSS` variants wrap the WebGL canvas in `.pk-aurora-caustics` (`border-radius: 24px`, `background-color: #060913`, `contain: layout paint style`) with reduced-motion fallback.',
+    }),
   };
 }

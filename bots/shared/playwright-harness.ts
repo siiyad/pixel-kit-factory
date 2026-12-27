@@ -24,6 +24,8 @@ export interface ComponentPlaywrightReport {
     variancePercent: number;
     t100ToT900DiffPercent: number;
     t900ToHoverDiffPercent: number;
+    propChangeDiffPercent?: number;
+    propControlTested?: string;
     desktopOverflowPx: number;
     mobileOverflowPx: number;
     boundingBox: { width: number; height: number };
@@ -306,6 +308,91 @@ export async function runComponentPlaywrightGate(params: {
       }
       await page.screenshot({ path: hoverPath, animations: 'allow' });
 
+      // Interactive props slider-change check (proves changing props visibly updates the stage canvas/DOM)
+      let propChangeDiffPercent: number | undefined;
+      let propControlTested: string | undefined;
+      const propsButton = page.locator('button[aria-controls="pk-props-panel"]');
+      if ((await propsButton.count()) > 0) {
+        await propsButton.click();
+        await page.waitForSelector('#pk-props-panel', { timeout: 5_000 });
+        await page.waitForTimeout(160);
+
+        const stageBox = await stageLocator.boundingBox();
+        const beforePropPath = path.join(params.outputDir, 'prop-before.png');
+        const afterPropPath = path.join(params.outputDir, 'prop-after.png');
+
+        if (stageBox && stageBox.width >= 100 && stageBox.height >= 100) {
+          await page.screenshot({
+            path: beforePropPath,
+            clip: {
+              x: Math.max(0, Math.floor(stageBox.x)),
+              y: Math.max(0, Math.floor(stageBox.y)),
+              width: Math.max(100, Math.floor(stageBox.width)),
+              height: Math.max(100, Math.floor(stageBox.height)),
+            },
+            animations: 'allow',
+          });
+
+          const sliderInfo = await page.evaluate(() => {
+            const panel = document.querySelector('#pk-props-panel');
+            if (!panel) return null;
+            const range = panel.querySelector('input[type="range"]') as HTMLInputElement | null;
+            if (range) {
+              const min = Number(range.min || 0);
+              const max = Number(range.max || 10);
+              const cur = Number(range.value || 0);
+              const next = Math.abs(max - cur) >= Math.abs(cur - min) ? max : min;
+              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+              setter?.call(range, String(next));
+              range.dispatchEvent(new Event('input', { bubbles: true }));
+              range.dispatchEvent(new Event('change', { bubbles: true }));
+              const label = range.closest('label')?.querySelector('span span')?.textContent?.trim() ?? 'range-slider';
+              return { label: `${label} (${cur} -> ${next})` };
+            }
+            const color = panel.querySelector('input[type="color"]') as HTMLInputElement | null;
+            if (color) {
+              const cur = color.value.toLowerCase();
+              const next = cur === '#3b82f6' ? '#0d9488' : '#3b82f6';
+              const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')?.set;
+              setter?.call(color, next);
+              color.dispatchEvent(new Event('input', { bubbles: true }));
+              color.dispatchEvent(new Event('change', { bubbles: true }));
+              return { label: `color (${cur} -> ${next})` };
+            }
+            const checkbox = panel.querySelector('input[type="checkbox"]') as HTMLInputElement | null;
+            if (checkbox) {
+              checkbox.click();
+              return { label: 'boolean-toggle' };
+            }
+            return null;
+          });
+
+          if (sliderInfo) {
+            propControlTested = sliderInfo.label;
+            // Wait long enough for shaders/springs to visibly reflect updated prop
+            await page.waitForTimeout(550);
+            await page.screenshot({
+              path: afterPropPath,
+              clip: {
+                x: Math.max(0, Math.floor(stageBox.x)),
+                y: Math.max(0, Math.floor(stageBox.y)),
+                width: Math.max(100, Math.floor(stageBox.width)),
+                height: Math.max(100, Math.floor(stageBox.height)),
+              },
+              animations: 'allow',
+            });
+            propChangeDiffPercent = computePngDiffPercent(beforePropPath, afterPropPath, 4);
+            if (propChangeDiffPercent < 0.05) {
+              errors.push(
+                `Interactive prop control "${propControlTested}" did not visibly update canvas/DOM (diff ${propChangeDiffPercent}% < 0.05%).`,
+              );
+            }
+          }
+        }
+        // Close props panel so mobile/layout state stays clean
+        await propsButton.click().catch(() => undefined);
+      }
+
       // Check rendered content bounding box inside stage
       const contentBox = await page.evaluate(() => {
         const stage = document.querySelector('[data-testid="sandbox-stage"]');
@@ -367,6 +454,8 @@ export async function runComponentPlaywrightGate(params: {
           variancePercent,
           t100ToT900DiffPercent,
           t900ToHoverDiffPercent,
+          propChangeDiffPercent,
+          propControlTested,
           desktopOverflowPx,
           mobileOverflowPx,
           boundingBox: contentBox,

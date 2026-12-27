@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T05:13:07.341Z",
+  "updatedAt": "2026-12-27T12:49:58.566Z",
   "components": [
     {
       "slug": "aurora-caustics",
@@ -62,13 +62,13 @@
           "name": "primaryColor",
           "label": "Primary Accent",
           "type": "color",
-          "defaultValue": "#38f2c8"
+          "defaultValue": "#3B82F6"
         },
         {
           "name": "secondaryColor",
           "label": "Secondary Tone",
           "type": "color",
-          "defaultValue": "#3c8c9e"
+          "defaultValue": "#0D9488"
         },
         {
           "name": "interactive",
@@ -78,9 +78,9 @@
         }
       ],
       "previews": [
-        "registry/previews/aurora-caustics/hover.png",
-        "registry/previews/aurora-caustics/t100.png",
-        "registry/previews/aurora-caustics/t900.png"
+        "registry/previews/aurora-caustics/hover.webp",
+        "registry/previews/aurora-caustics/t100.webp",
+        "registry/previews/aurora-caustics/t900.webp"
       ],
       "entryPath": "registry/components/Backgrounds/AuroraCaustics/demo.tsx"
     }

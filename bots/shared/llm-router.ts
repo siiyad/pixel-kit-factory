@@ -1,5 +1,6 @@
 import { GoogleGenAI } from '@google/genai';
 import type { ZodType } from 'zod';
+import { CooldownLedger, isCooldownTriggerStatus } from './cooldown-ledger.js';
 import { loadRuntimeConfig, type RuntimeConfig } from './env.js';
 import { parseAndValidateJson } from './json-repair.js';
 import { createLogger } from './logger.js';
@@ -20,7 +21,7 @@ export interface TextGenerationRequest {
 
 export interface TextGenerationResult {
   text: string;
-  provider: 'nvidia-primary' | 'tokenrouter' | 'nvidia-fallback' | 'gemini-text';
+  provider: 'nvidia-primary' | 'groq' | 'tokenrouter' | 'nvidia-fallback' | 'deepseek' | 'gemini-text';
   model: string;
   attemptCount: number;
 }
@@ -28,7 +29,7 @@ export interface TextGenerationResult {
 export interface VisionRequest {
   systemPrompt: string;
   userPrompt: string;
-  images: Array<{ mimeType: 'image/png' | 'image/jpeg'; base64Data: string }>;
+  images: Array<{ mimeType: 'image/png' | 'image/jpeg' | 'image/webp'; base64Data: string }>;
   responseMimeType?: 'application/json' | 'text/plain';
 }
 
@@ -49,6 +50,7 @@ export interface LlmRouterDependencies {
   config?: RuntimeConfig;
   fetchFn?: typeof fetch;
   rateLimiter?: TokenBucketRateLimiter;
+  cooldownLedger?: CooldownLedger | null;
   geminiClient?: Pick<GoogleGenAI, 'models'>;
   timeoutMs?: number;
   visionTimeoutMs?: number;
@@ -107,6 +109,7 @@ export class LlmRouter {
   private readonly config: RuntimeConfig;
   private readonly fetchFn: typeof fetch;
   private readonly nvidiaLimiter: TokenBucketRateLimiter;
+  private readonly cooldownLedger: CooldownLedger | null;
   private readonly geminiClientOverride?: Pick<GoogleGenAI, 'models'>;
   private readonly timeoutMs: number;
   private readonly visionTimeoutMs: number;
@@ -130,6 +133,10 @@ export class LlmRouter {
         minJitterMs: 1500,
         maxJitterMs: 3000,
       });
+    this.cooldownLedger =
+      deps.cooldownLedger === undefined
+        ? new CooldownLedger({ filePath: this.config.cooldownFilePath })
+        : deps.cooldownLedger;
     this.geminiClientOverride = deps.geminiClient;
     this.timeoutMs = deps.timeoutMs ?? this.config.llmTimeoutMs;
     this.visionTimeoutMs = deps.visionTimeoutMs ?? this.config.visionTimeoutMs;
@@ -200,7 +207,7 @@ export class LlmRouter {
   }
 
   private async callOpenAiCompatible(params: {
-    providerLabel: 'nvidia-primary' | 'tokenrouter' | 'nvidia-fallback';
+    providerLabel: 'nvidia-primary' | 'groq' | 'tokenrouter' | 'nvidia-fallback' | 'deepseek';
     baseUrl: string;
     apiKey: string;
     model: string;
@@ -209,10 +216,19 @@ export class LlmRouter {
     applyNvidiaLimiter: boolean;
   }): Promise<string> {
     const endpoint = `${params.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const isGroqTier =
+      params.providerLabel === 'groq' ||
+      (params.providerLabel === 'tokenrouter' && /groq|gpt-oss-120b/i.test(`${params.baseUrl} ${params.model}`));
+    const maxTokens = isGroqTier
+      ? Math.min(params.request.maxTokens ?? 2400, 3600)
+      : params.providerLabel === 'tokenrouter'
+        ? Math.min(params.request.maxTokens ?? 4096, 4096)
+        : (params.request.maxTokens ?? 4096);
+
     const sendOnce = async (
       includeThinking: boolean,
       includeJsonMode: boolean,
-    ): Promise<{ ok: boolean; status: number; bodyText: string }> => {
+    ): Promise<{ ok: boolean; status: number; bodyText: string; retryAfter: string | null }> => {
       if (params.applyNvidiaLimiter) {
         await this.nvidiaLimiter.acquire();
       }
@@ -224,9 +240,7 @@ export class LlmRouter {
           { role: 'user', content: params.request.userPrompt },
         ],
         temperature: params.request.temperature ?? 0.3,
-        max_tokens: params.providerLabel === 'tokenrouter'
-          ? Math.min(params.request.maxTokens ?? 4096, 4096)
-          : (params.request.maxTokens ?? 8192),
+        max_tokens: maxTokens,
       };
 
       if (includeJsonMode) {
@@ -250,15 +264,15 @@ export class LlmRouter {
             body: JSON.stringify(body),
             signal,
           });
+          const retryAfter = response.headers.get('retry-after');
           if (!response.ok) {
-            const retryAfter = response.headers.get('retry-after');
             if (params.applyNvidiaLimiter && response.status === 429) {
               const waitMs = this.nvidiaLimiter.notifyRetryAfter(retryAfter);
               logger.warn(`NVIDIA 429 received; backing off limiter for ${waitMs}ms`);
             }
           }
           const bodyText = await response.text();
-          return { ok: response.ok, status: response.status, bodyText };
+          return { ok: response.ok, status: response.status, bodyText, retryAfter };
         },
       );
     };
@@ -304,9 +318,10 @@ export class LlmRouter {
       const retryable = response.status === 429 || response.status >= 500 || response.status === 408;
       const err = new Error(
         `${params.providerLabel} (${params.model}) failed with HTTP ${response.status}: ${response.bodyText.slice(0, 400)}`,
-      ) as Error & { status?: number; retryable?: boolean };
+      ) as Error & { status?: number; retryable?: boolean; retryAfter?: string | null };
       err.status = response.status;
       err.retryable = retryable;
+      err.retryAfter = response.retryAfter;
       throw err;
     }
 
@@ -383,9 +398,19 @@ export class LlmRouter {
       execute: () => Promise<string>;
     }> = [];
 
+    const isAvailable = (providerKey: TextGenerationResult['provider']): boolean => {
+      if (skipProviders.has(providerKey)) return false;
+      if (this.cooldownLedger?.isCoolingDown(providerKey)) {
+        const remMin = Math.ceil(this.cooldownLedger.getRemainingMs(providerKey) / 60000);
+        logger.warn(`Skipping ${providerKey} (in persisted cooldown for ~${remMin}m).`);
+        return false;
+      }
+      return true;
+    };
+
     // Tier A: NVIDIA NIM Primary
     if (
-      !skipProviders.has('nvidia-primary') &&
+      isAvailable('nvidia-primary') &&
       this.config.nvidiaApiKey &&
       !this.disabledModels.has(`nvidia-primary:${this.config.nvidiaPrimaryModel}`)
     ) {
@@ -405,9 +430,31 @@ export class LlmRouter {
       });
     }
 
-    // Tier B1: TokenRouter / Groq (optional — skipped when unset or after HTTP 401)
+    // Tier B0: Groq (single canonical key, capped under 8k TPM)
     if (
-      !skipProviders.has('tokenrouter') &&
+      isAvailable('groq') &&
+      this.config.groqApiKey &&
+      !this.disabledModels.has(`groq:${this.config.groqModel}`)
+    ) {
+      chain.push({
+        provider: 'groq',
+        model: this.config.groqModel,
+        execute: () =>
+          this.callOpenAiCompatible({
+            providerLabel: 'groq',
+            baseUrl: this.config.groqBaseUrl,
+            apiKey: this.config.groqApiKey!,
+            model: this.config.groqModel,
+            request,
+            useNvidiaThinking: false,
+            applyNvidiaLimiter: false,
+          }),
+      });
+    }
+
+    // Tier B1: TokenRouter / Groq (optional — skipped when unset, cooling down, or after HTTP 401)
+    if (
+      isAvailable('tokenrouter') &&
       this.config.tokenRouterBaseUrl &&
       this.config.tokenRouterApiKey &&
       !this.tokenRouterDisabled &&
@@ -429,9 +476,32 @@ export class LlmRouter {
       });
     }
 
+    // Tier B1b: Optional DeepSeek key (local home-IP worker)
+    if (
+      isAvailable('deepseek') &&
+      this.config.deepseekApiKey &&
+      this.config.deepseekBaseUrl &&
+      !this.disabledModels.has(`deepseek:${this.config.deepseekModel}`)
+    ) {
+      chain.push({
+        provider: 'deepseek',
+        model: this.config.deepseekModel,
+        execute: () =>
+          this.callOpenAiCompatible({
+            providerLabel: 'deepseek',
+            baseUrl: this.config.deepseekBaseUrl!,
+            apiKey: this.config.deepseekApiKey!,
+            model: this.config.deepseekModel,
+            request,
+            useNvidiaThinking: false,
+            applyNvidiaLimiter: false,
+          }),
+      });
+    }
+
     // Tier B2: NVIDIA NIM Secondary Coder
     if (
-      !skipProviders.has('nvidia-fallback') &&
+      isAvailable('nvidia-fallback') &&
       this.config.nvidiaApiKey &&
       this.config.nvidiaFallbackModel &&
       !this.disabledModels.has(`nvidia-fallback:${this.config.nvidiaFallbackModel}`)
@@ -454,7 +524,7 @@ export class LlmRouter {
 
     // Tier B3: Gemini Text Fallback
     if (
-      !skipProviders.has('gemini-text') &&
+      isAvailable('gemini-text') &&
       (this.config.geminiApiKey || this.geminiClientOverride) &&
       !this.disabledModels.has(`gemini-text:${this.config.geminiTextModel}`)
     ) {
@@ -467,7 +537,7 @@ export class LlmRouter {
 
     if (chain.length === 0) {
       throw new Error(
-        'No active LLM providers available. Run `npm run bot:doctor` to diagnose keys and model IDs.',
+        'No active LLM providers available (missing keys or all providers in cooldown). Run `npm run bot:doctor` to diagnose keys and model IDs.',
       );
     }
 
@@ -480,6 +550,7 @@ export class LlmRouter {
           `Calling ${candidate.provider} (${candidate.model}) [budget ${this.callsUsed}/${this.config.maxLlmCallsPerRun}]`,
         );
         const text = await candidate.execute();
+        this.cooldownLedger?.recordSuccess(candidate.provider);
         return {
           text,
           provider: candidate.provider,
@@ -489,7 +560,11 @@ export class LlmRouter {
       } catch (err) {
         if (err instanceof LlmBudgetExceededError) throw err;
         const message = err instanceof Error ? err.message : String(err);
+        const status = (err as { status?: number }).status;
+        const retryAfter = (err as { retryAfter?: string | null }).retryAfter;
+
         if (err instanceof LlmTimeoutError) {
+          this.cooldownLedger?.recordFailure(candidate.provider, 'timeout');
           const key = `${candidate.provider}:${candidate.model}`;
           const count = (this.timeoutCounts.get(key) ?? 0) + 1;
           this.timeoutCounts.set(key, count);
@@ -499,8 +574,15 @@ export class LlmRouter {
               `Disabling ${key} for remainder of run after ${count} consecutive timeouts.`,
             );
           }
+        } else {
+          const trigger = isCooldownTriggerStatus(status);
+          if (trigger) {
+            this.cooldownLedger?.recordFailure(candidate.provider, trigger, {
+              retryAfterHeader: retryAfter,
+            });
+          }
         }
-        const status = (err as { status?: number }).status;
+
         const retryable = (err as { retryable?: boolean }).retryable ?? true;
         failures.push({ provider: candidate.provider, status, message, retryable });
         logger.warn(`Provider ${candidate.provider} failed; falling back if available.`, {
@@ -684,16 +766,28 @@ export class LlmRouter {
       execute: () => Promise<string>;
     }> = [];
 
+    const isVisionAvailable = (providerKey: VisionResult['provider']): boolean => {
+      if (this.cooldownLedger?.isCoolingDown(providerKey)) {
+        const remMin = Math.ceil(this.cooldownLedger.getRemainingMs(providerKey) / 60000);
+        logger.warn(`Skipping vision provider ${providerKey} (in persisted cooldown for ~${remMin}m).`);
+        return false;
+      }
+      return true;
+    };
+
     if (this.config.geminiApiKey || this.geminiClientOverride) {
-      chain.push({
-        provider: 'gemini-vision-primary',
-        model: this.config.geminiVisionPrimary,
-        execute: () => this.callGeminiVisionWithBackoff(this.config.geminiVisionPrimary, request),
-      });
+      if (isVisionAvailable('gemini-vision-primary')) {
+        chain.push({
+          provider: 'gemini-vision-primary',
+          model: this.config.geminiVisionPrimary,
+          execute: () => this.callGeminiVisionWithBackoff(this.config.geminiVisionPrimary, request),
+        });
+      }
 
       if (
         this.config.geminiVisionFallback &&
-        this.config.geminiVisionFallback !== this.config.geminiVisionPrimary
+        this.config.geminiVisionFallback !== this.config.geminiVisionPrimary &&
+        isVisionAvailable('gemini-vision-fallback')
       ) {
         chain.push({
           provider: 'gemini-vision-fallback',
@@ -703,7 +797,7 @@ export class LlmRouter {
       }
     }
 
-    if (this.config.nvidiaApiKey) {
+    if (this.config.nvidiaApiKey && isVisionAvailable('nvidia-vision')) {
       chain.push({
         provider: 'nvidia-vision',
         model: this.config.nvidiaVisionModel,
@@ -712,7 +806,7 @@ export class LlmRouter {
     }
 
     if (chain.length === 0) {
-      throw new Error('No Vision providers configured. Set GEMINI_API_KEY and/or NVIDIA_API_KEY.');
+      throw new Error('No Vision providers available (missing keys or all cooling down). Set GEMINI_API_KEY and/or NVIDIA_API_KEY.');
     }
 
     const failures: string[] = [];
@@ -723,6 +817,7 @@ export class LlmRouter {
           `Calling ${candidate.provider} (${candidate.model}) with ${request.images.length} image(s) [budget ${this.callsUsed}/${this.config.maxLlmCallsPerRun}]`,
         );
         const text = await candidate.execute();
+        this.cooldownLedger?.recordSuccess(candidate.provider);
         return {
           text,
           provider: candidate.provider,
@@ -731,6 +826,19 @@ export class LlmRouter {
       } catch (err) {
         if (err instanceof LlmBudgetExceededError) throw err;
         const message = err instanceof Error ? err.message : String(err);
+        const status = (err as { status?: number }).status;
+        if (err instanceof LlmTimeoutError) {
+          this.cooldownLedger?.recordFailure(candidate.provider, 'timeout');
+        } else {
+          const trigger = isCooldownTriggerStatus(status);
+          if (trigger) {
+            this.cooldownLedger?.recordFailure(candidate.provider, trigger);
+          } else if (/429|RESOURCE_EXHAUSTED/i.test(message)) {
+            this.cooldownLedger?.recordFailure(candidate.provider, '429');
+          } else if (/503|UNAVAILABLE/i.test(message)) {
+            this.cooldownLedger?.recordFailure(candidate.provider, '503');
+          }
+        }
         failures.push(`${candidate.provider}: ${message}`);
         logger.warn(`Vision provider ${candidate.provider} failed; trying next fallback.`, {
           message: message.slice(0, 220),

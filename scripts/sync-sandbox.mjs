@@ -42,7 +42,10 @@ function listPreviews(slug) {
   if (!fs.existsSync(dir)) return [];
   return fs
     .readdirSync(dir)
-    .filter((name) => name.toLowerCase().endsWith('.png'))
+    .filter((name) => {
+      const lower = name.toLowerCase();
+      return lower.endsWith('.webp') || lower.endsWith('.png');
+    })
     .sort()
     .map((name) => `registry/previews/${slug}/${name}`);
 }

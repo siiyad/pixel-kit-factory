@@ -47,7 +47,7 @@ export const SANDBOX_COMPONENTS: SandboxComponentEntry[] = [
     license: "MIT",
     dependencies: ["ogl"],
     bundleKB: 8.13,
-    propsSchema: [{"name":"speed","label":"Flow Speed","type":"number","defaultValue":1,"min":0.2,"max":3,"step":0.1},{"name":"intensity","label":"Caustic Intensity","type":"number","defaultValue":1.2,"min":0.4,"max":2,"step":0.1},{"name":"warp","label":"Domain Warp","type":"number","defaultValue":1.9,"min":0.8,"max":3.5,"step":0.1},{"name":"primaryColor","label":"Primary Accent","type":"color","defaultValue":"#38f2c8"},{"name":"secondaryColor","label":"Secondary Tone","type":"color","defaultValue":"#3c8c9e"},{"name":"interactive","label":"Pointer Lensing","type":"boolean","defaultValue":true}],
+    propsSchema: [{"name":"speed","label":"Flow Speed","type":"number","defaultValue":1,"min":0.2,"max":3,"step":0.1},{"name":"intensity","label":"Caustic Intensity","type":"number","defaultValue":1.2,"min":0.4,"max":2,"step":0.1},{"name":"warp","label":"Domain Warp","type":"number","defaultValue":1.9,"min":0.8,"max":3.5,"step":0.1},{"name":"primaryColor","label":"Primary Accent","type":"color","defaultValue":"#3B82F6"},{"name":"secondaryColor","label":"Secondary Tone","type":"color","defaultValue":"#0D9488"},{"name":"interactive","label":"Pointer Lensing","type":"boolean","defaultValue":true}],
     loadDemo: () => import("@registry/components/Backgrounds/AuroraCaustics/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
   },
 ];

@@ -47,9 +47,15 @@ export interface RuntimeConfig {
   nvidiaFallbackModel: string;
   nvidiaVisionModel: string;
   nvidiaEnableThinking: ThinkingKwargsMode;
+  groqApiKey?: string;
+  groqBaseUrl: string;
+  groqModel: string;
   tokenRouterBaseUrl?: string;
   tokenRouterApiKey?: string;
   tokenRouterModel: string;
+  deepseekApiKey?: string;
+  deepseekBaseUrl?: string;
+  deepseekModel: string;
   geminiApiKey?: string;
   geminiTextModel: string;
   geminiVisionModel: string;
@@ -61,6 +67,7 @@ export interface RuntimeConfig {
   nvidiaRpmLimit: number;
   maxLlmCallsPerRun: number;
   maxRetriesPerItem: number;
+  cooldownFilePath?: string;
   githubToken?: string;
   githubRepository?: string;
   liveRegistryUrl?: string;
@@ -84,25 +91,35 @@ export function loadRuntimeConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): R
   const env: NodeJS.ProcessEnv = { ...process.env, ...overrides };
 
   const nvidiaApiKey = env.NVIDIA_API_KEY?.trim() || undefined;
+  const groqApiKey = env.GROQ_API_KEY?.trim() || undefined;
   const tokenRouterApiKey = env.TOKENROUTER_API_KEY?.trim() || undefined;
+  const deepseekApiKey = env.DEEPSEEK_API_KEY?.trim() || undefined;
   const geminiApiKey = env.GEMINI_API_KEY?.trim() || undefined;
   const githubToken = env.GITHUB_TOKEN?.trim() || env.GITHUB_PAT?.trim() || undefined;
 
   registerSecret(nvidiaApiKey);
+  registerSecret(groqApiKey);
   registerSecret(tokenRouterApiKey);
+  registerSecret(deepseekApiKey);
   registerSecret(geminiApiKey);
   registerSecret(githubToken);
 
   return {
     nvidiaApiKey,
     nvidiaBaseUrl: (env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, ''),
-    nvidiaPrimaryModel: env.NVIDIA_PRIMARY_MODEL?.trim() || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
-    nvidiaFallbackModel: env.NVIDIA_FALLBACK_MODEL?.trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    nvidiaPrimaryModel: env.NVIDIA_PRIMARY_MODEL?.trim() || 'nvidia/nemotron-3.5-lightning-30b-a3b',
+    nvidiaFallbackModel: env.NVIDIA_FALLBACK_MODEL?.trim() || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning',
     nvidiaVisionModel: env.NVIDIA_VISION_MODEL?.trim() || 'nvidia/nemotron-3.5-super-vl-120b-a12b',
     nvidiaEnableThinking: parseTriMode(env.NVIDIA_ENABLE_THINKING, 'auto'),
+    groqApiKey,
+    groqBaseUrl: (env.GROQ_BASE_URL?.trim() || 'https://api.groq.com/openai/v1').replace(/\/+$/, ''),
+    groqModel: env.GROQ_MODEL?.trim() || 'openai/gpt-oss-120b',
     tokenRouterBaseUrl: env.TOKENROUTER_BASE_URL?.trim().replace(/\/+$/, '') || undefined,
     tokenRouterApiKey,
     tokenRouterModel: env.TOKENROUTER_MODEL?.trim() || 'openai/gpt-oss-120b',
+    deepseekApiKey,
+    deepseekBaseUrl: env.DEEPSEEK_BASE_URL?.trim().replace(/\/+$/, '') || (deepseekApiKey ? 'https://api.deepseek.com/v1' : undefined),
+    deepseekModel: env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
     geminiApiKey,
     geminiTextModel: env.GEMINI_TEXT_MODEL?.trim() || 'gemini-3.5-flash-lite',
     geminiVisionModel: env.GEMINI_VISION_MODEL?.trim() || 'gemini-3.5-flash-lite',
@@ -111,12 +128,13 @@ export function loadRuntimeConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): R
       env.GEMINI_VISION_MODEL?.trim() ||
       'gemini-3.5-flash-lite',
     geminiVisionFallback: env.GEMINI_VISION_FALLBACK?.trim() || undefined,
-    geminiUseVertex: parseTriMode(env.GEMINI_USE_VERTEX, 'auto'),
+    geminiUseVertex: parseTriMode(env.GEMINI_USE_VERTEX, 'false'),
     llmTimeoutMs: parsePositiveInt(env.LLM_TIMEOUT_MS, 90_000),
     visionTimeoutMs: parsePositiveInt(env.VISION_TIMEOUT_MS, 45_000),
     nvidiaRpmLimit: Math.min(parsePositiveInt(env.NVIDIA_RPM_LIMIT, 12), 12),
     maxLlmCallsPerRun: parsePositiveInt(env.MAX_LLM_CALLS_PER_RUN, 25),
     maxRetriesPerItem: Math.min(parsePositiveInt(env.MAX_RETRIES_PER_ITEM, 2), 2),
+    cooldownFilePath: env.COOLDOWN_LEDGER_PATH?.trim() || undefined,
     githubToken,
     githubRepository: env.GITHUB_REPOSITORY?.trim() || undefined,
     liveRegistryUrl: env.LIVE_REGISTRY_URL?.trim() || undefined,

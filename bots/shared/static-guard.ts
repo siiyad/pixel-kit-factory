@@ -47,22 +47,31 @@ export function scanComponentHygiene(params: {
   componentDir: string;
   pascalName: string;
   category: ComponentCategory;
+  pass?: 1 | 2;
 }): { errors: string[]; warnings: string[]; notes: string[] } {
   const errors: string[] = [];
   const warnings: string[] = [];
   const notes: string[] = [];
+  const pass = params.pass ?? 2;
 
-  const requiredFiles = [
-    path.join('TS-TW', `${params.pascalName}.tsx`),
-    path.join('JS-TW', `${params.pascalName}.jsx`),
-    path.join('TS-CSS', `${params.pascalName}.tsx`),
-    path.join('TS-CSS', `${params.pascalName}.css`),
-    path.join('JS-CSS', `${params.pascalName}.jsx`),
-    path.join('JS-CSS', `${params.pascalName}.css`),
-    'demo.tsx',
-    'meta.json',
-    'prompt.md',
-  ];
+  const requiredFiles =
+    pass === 1
+      ? [
+          path.join('TS-TW', `${params.pascalName}.tsx`),
+          'demo.tsx',
+          'meta.json',
+        ]
+      : [
+          path.join('TS-TW', `${params.pascalName}.tsx`),
+          path.join('JS-TW', `${params.pascalName}.jsx`),
+          path.join('TS-CSS', `${params.pascalName}.tsx`),
+          path.join('TS-CSS', `${params.pascalName}.css`),
+          path.join('JS-CSS', `${params.pascalName}.jsx`),
+          path.join('JS-CSS', `${params.pascalName}.css`),
+          'demo.tsx',
+          'meta.json',
+          'prompt.md',
+        ];
 
   for (const rel of requiredFiles) {
     const full = path.join(params.componentDir, rel);
@@ -252,14 +261,16 @@ export function runStep1StaticGate(params: {
   targetType: 'component' | 'template';
   targetDir: string;
   eslintTargets: string[];
-  componentSpec?: { pascalName: string; category: ComponentCategory };
+  componentSpec?: { pascalName: string; category: ComponentCategory; pass?: 1 | 2 };
   templateSpec?: { slug: string; minUsedComponents?: number };
 }): StaticCheckResult {
   const errors: string[] = [];
   const warnings: string[] = [];
   const notes: string[] = [];
 
-  logger.info(`Running Step 1 static/hygiene/build gate for ${params.targetType}`);
+  logger.info(
+    `Running Step 1 static/hygiene/build gate for ${params.targetType}${params.componentSpec?.pass ? ` (pass ${params.componentSpec.pass})` : ''}`,
+  );
 
   // 1. Hygiene scan
   const hygiene =
@@ -268,6 +279,7 @@ export function runStep1StaticGate(params: {
           componentDir: params.targetDir,
           pascalName: params.componentSpec.pascalName,
           category: params.componentSpec.category,
+          pass: params.componentSpec.pass ?? 2,
         })
       : params.templateSpec
         ? scanTemplateHygiene({

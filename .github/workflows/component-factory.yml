@@ -43,10 +43,10 @@ on:
         required: false
         type: string
       limit:
-        description: 'Max items to build in discover mode (1-3)'
+        description: 'Max items to build sequentially in discover mode (default 1)'
         required: false
         type: string
-        default: '2'
+        default: '1'
 
 concurrency:
   group: pixel-kit-factory-writer
@@ -62,8 +62,8 @@ jobs:
     timeout-minutes: 30
     env:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' }}
-      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b' }}
+      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b' }}
+      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' }}
       NVIDIA_VISION_MODEL: ${{ vars.NVIDIA_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}
       TOKENROUTER_BASE_URL: ${{ secrets.TOKENROUTER_BASE_URL }}
       TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
@@ -110,7 +110,7 @@ jobs:
           INPUT_REPO: ${{ inputs.repo }}
           INPUT_PATH: ${{ inputs.path }}
           INPUT_REF_URL: ${{ inputs.ref_url }}
-          INPUT_LIMIT: ${{ inputs.limit || '2' }}
+          INPUT_LIMIT: ${{ inputs.limit || '1' }}
         run: |
           set -euo pipefail
           ARGS=(--mode "$INPUT_MODE")
@@ -135,4 +135,5 @@ jobs:
           retention-days: 14
           path: |
             .tmp/verify/**/*.png
+            registry/previews/**/*.webp
             registry/previews/**/*.png

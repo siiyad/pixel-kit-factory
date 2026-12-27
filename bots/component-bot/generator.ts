@@ -2,10 +2,11 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import {
-  ComponentCorePayloadSchema,
   ComponentMetaSchema,
-  ComponentVariantsPayloadSchema,
+  ComponentPass1PayloadSchema,
+  ComponentPass2PayloadSchema,
   LlmRouter,
+  VISION_PASS_THRESHOLD,
   appendProcessedSource,
   canonicalizeUrl,
   checkDuplicate,
@@ -23,25 +24,30 @@ import {
   runStep1StaticGate,
   toKebabSlug,
   toPascalCase,
+  validateStudioName,
   verifyRepoLicense,
   writeFileAtomic,
   writeJsonAtomic,
   type AllowedLicense,
   type ComponentCategory,
-  type ComponentCorePayload,
-  type ComponentVariantsPayload,
+  type ComponentPass1Payload,
+  type ComponentPass2Payload,
   type RuntimeConfig,
+  type VisionVerdict,
 } from '../shared/index.js';
 import {
   COMPONENT_ARCHITECT_SYSTEM,
-  buildCreateComponentPrompt,
-  buildMitAuditPrompt,
-  buildRepairComponentPrompt,
-  buildVariantConversionPrompt,
+  buildPass1CreatePrompt,
+  buildPass1MitAuditPrompt,
+  buildPass1RepairPrompt,
+  buildPass2PackagingPrompt,
 } from './prompts.js';
 import { getOfflineShaderFixture } from './offline-fixtures.js';
 
 const logger = createLogger('component-bot');
+
+export const PASS1_MAX_TOKENS = 1800;
+export const PASS2_MAX_TOKENS = 4096;
 
 export interface ComponentBotJob {
   mode: 'mit' | 'create' | 'offline-smoke';
@@ -52,6 +58,7 @@ export interface ComponentBotJob {
   concept?: string;
   refUrl?: string;
   tags?: string[];
+  prLabels?: string[];
   noPush?: boolean;
   config?: RuntimeConfig;
   router?: LlmRouter;
@@ -59,13 +66,60 @@ export interface ComponentBotJob {
 }
 
 export interface ComponentBotOutcome {
-  status: 'published' | 'dry-run' | 'skipped-duplicate' | 'rejected-license' | 'discarded-quality';
+  status: 'published' | 'dry-run' | 'skipped-duplicate' | 'rejected-license' | 'rejected-name' | 'discarded-quality';
   slug: string;
   displayName: string;
   reason?: string;
   prUrl?: string;
   draftFilePath?: string;
   visionScore?: number;
+  pass1Passed?: boolean;
+  pass2Completed?: boolean;
+}
+
+/**
+ * Pure testable orchestrator enforcing strict 2-pass execution order:
+ * Pass 2 (packaging variants + A-to-Z prompt.md) NEVER runs unless Pass 1
+ * passes Step 1 (static/tsc/eslint/build), Step 2 (Playwright + slider proof),
+ * and Step 3 (Vision >= 8.5/10).
+ */
+export async function executeTwoPassComponentFlow<TCore, TPack>(params: {
+  maxRetries: number;
+  initialCore: TCore;
+  runPass1Checks: (core: TCore, attempt: number) => Promise<
+    | { ok: true }
+    | { ok: false; stage: 'step1' | 'step2' | 'step3'; reason: string; fixInstructions: string }
+  >;
+  repairCore: (core: TCore, reason: string, fixInstructions: string) => Promise<TCore>;
+  runPass2Package: (verifiedCore: TCore) => Promise<TPack>;
+  verifyPass2: (core: TCore, packaged: TPack) => Promise<{ ok: true } | { ok: false; reason: string }>;
+}): Promise<
+  | { ok: true; core: TCore; packaged: TPack; repairPasses: number }
+  | { ok: false; stage: 'step1' | 'step2' | 'step3' | 'pass2'; reason: string; repairPasses: number }
+> {
+  let core = params.initialCore;
+  let repairPasses = 0;
+
+  for (let attempt = 0; attempt <= params.maxRetries; attempt++) {
+    const check = await params.runPass1Checks(core, attempt);
+    if (check.ok) {
+      const packaged = await params.runPass2Package(core);
+      const packCheck = await params.verifyPass2(core, packaged);
+      if (!packCheck.ok) {
+        return { ok: false, stage: 'pass2', reason: packCheck.reason, repairPasses };
+      }
+      return { ok: true, core, packaged, repairPasses };
+    }
+
+    if (attempt >= params.maxRetries) {
+      return { ok: false, stage: check.stage, reason: check.reason, repairPasses };
+    }
+
+    repairPasses += 1;
+    core = await params.repairCore(core, check.reason, check.fixInstructions);
+  }
+
+  return { ok: false, stage: 'step3', reason: 'Verification loop ended without passing.', repairPasses };
 }
 
 async function fetchGitHubFileRaw(repo: string, filePath: string, githubToken?: string): Promise<string> {
@@ -89,11 +143,10 @@ async function fetchGitHubFileRaw(repo: string, filePath: string, githubToken?: 
   return res.text();
 }
 
-function writeComponentArtifacts(params: {
+function writePass1Artifacts(params: {
   componentDir: string;
   pascalName: string;
-  core: ComponentCorePayload;
-  variants: ComponentVariantsPayload;
+  core: ComponentPass1Payload;
   category: ComponentCategory;
   license: AllowedLicense;
   sourceUrl: string | null;
@@ -105,20 +158,10 @@ function writeComponentArtifacts(params: {
     notice?: string;
   } | null;
 }): number {
-  const { componentDir, pascalName, core, variants } = params;
+  const { componentDir, pascalName, core } = params;
   fs.mkdirSync(path.join(componentDir, 'TS-TW'), { recursive: true });
-  fs.mkdirSync(path.join(componentDir, 'JS-TW'), { recursive: true });
-  fs.mkdirSync(path.join(componentDir, 'TS-CSS'), { recursive: true });
-  fs.mkdirSync(path.join(componentDir, 'JS-CSS'), { recursive: true });
-
   writeFileAtomic(path.join(componentDir, 'TS-TW', `${pascalName}.tsx`), ensureTrailingNewline(core.tsTwCode));
-  writeFileAtomic(path.join(componentDir, 'JS-TW', `${pascalName}.jsx`), ensureTrailingNewline(variants.jsTwCode));
-  writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.tsx`), ensureTrailingNewline(variants.tsCssCode));
-  writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.css`), ensureTrailingNewline(variants.tsCssStyles));
-  writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.jsx`), ensureTrailingNewline(variants.jsCssCode));
-  writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.css`), ensureTrailingNewline(variants.jsCssStyles));
   writeFileAtomic(path.join(componentDir, 'demo.tsx'), ensureTrailingNewline(core.demoCode));
-  writeFileAtomic(path.join(componentDir, 'prompt.md'), ensureTrailingNewline(core.promptMd));
 
   const bundleKB = computeDirectoryKB(path.join(componentDir, 'TS-TW'));
   const meta = ComponentMetaSchema.parse({
@@ -139,15 +182,38 @@ function writeComponentArtifacts(params: {
   return bundleKB;
 }
 
+function writePass2Artifacts(params: {
+  componentDir: string;
+  pascalName: string;
+  packaged: ComponentPass2Payload;
+}): void {
+  const { componentDir, pascalName, packaged } = params;
+  fs.mkdirSync(path.join(componentDir, 'JS-TW'), { recursive: true });
+  fs.mkdirSync(path.join(componentDir, 'TS-CSS'), { recursive: true });
+  fs.mkdirSync(path.join(componentDir, 'JS-CSS'), { recursive: true });
+
+  writeFileAtomic(path.join(componentDir, 'JS-TW', `${pascalName}.jsx`), ensureTrailingNewline(packaged.jsTwCode));
+  writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.tsx`), ensureTrailingNewline(packaged.tsCssCode));
+  writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.css`), ensureTrailingNewline(packaged.tsCssStyles));
+  writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.jsx`), ensureTrailingNewline(packaged.jsCssCode));
+  writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.css`), ensureTrailingNewline(packaged.jsCssStyles));
+  writeFileAtomic(path.join(componentDir, 'prompt.md'), ensureTrailingNewline(packaged.promptMd));
+}
+
 export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBotOutcome> {
   const config = job.config ?? loadRuntimeConfig();
   const router = job.router ?? new LlmRouter({ config });
 
-  // 1. Offline smoke path — uses flagship original fixture, still runs real Step 1 + real Step 2 Playwright!
+  // 1. Offline smoke path — executes strict 2-pass flow + Step 1 + Step 2 (motion + slider) + WebP previews
   if (job.mode === 'offline-smoke') {
     const fixture = getOfflineShaderFixture();
     const componentDir = path.join(job.repoRoot, 'registry', 'components', fixture.category, fixture.pascalName);
-    const core: ComponentCorePayload = {
+    const previewTmpDir = path.join(job.repoRoot, '.tmp', 'verify', fixture.slug);
+
+    // Clean stale directory first so Pass 1 genuinely proves Pass 1 works without Pass 2 files!
+    fs.rmSync(componentDir, { recursive: true, force: true });
+
+    const pass1Core: ComponentPass1Payload = {
       slug: fixture.slug,
       displayName: fixture.meta.displayName,
       description: fixture.meta.description,
@@ -156,53 +222,105 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       tsTwCode: fixture.tsTw,
       demoCode: fixture.demo,
       propsSchema: fixture.meta.propsSchema,
-      promptMd: fixture.promptMd,
-    };
-    const variants: ComponentVariantsPayload = {
-      jsTwCode: fixture.jsTw,
-      tsCssCode: fixture.tsCss,
-      tsCssStyles: fixture.tsCssStyles,
-      jsCssCode: fixture.jsCss,
-      jsCssStyles: fixture.jsCssStyles,
     };
 
-    const bundleKB = writeComponentArtifacts({
-      componentDir,
-      pascalName: fixture.pascalName,
-      core,
-      variants,
-      category: fixture.category,
-      license: 'MIT',
-      sourceUrl: null,
-      attribution: null,
+    const smokeState: {
+      bundleKB: number;
+      metrics: Awaited<ReturnType<typeof runComponentPlaywrightGate>>['metrics'] | null;
+      screenshots: { t100: string; t900: string; hover: string } | null;
+    } = {
+      bundleKB: 0,
+      metrics: null,
+      screenshots: null,
+    };
+
+    const flow = await executeTwoPassComponentFlow<ComponentPass1Payload, ComponentPass2Payload>({
+      maxRetries: 0,
+      initialCore: pass1Core,
+      runPass1Checks: async (core) => {
+        smokeState.bundleKB = writePass1Artifacts({
+          componentDir,
+          pascalName: fixture.pascalName,
+          core,
+          category: fixture.category,
+          license: 'MIT',
+          sourceUrl: null,
+          attribution: null,
+        });
+        const step1 = runStep1StaticGate({
+          repoRoot: job.repoRoot,
+          targetType: 'component',
+          targetDir: componentDir,
+          eslintTargets: [`registry/components/${fixture.category}/${fixture.pascalName}`],
+          componentSpec: { pascalName: fixture.pascalName, category: fixture.category, pass: 1 },
+        });
+        if (!step1.passed) {
+          return {
+            ok: false,
+            stage: 'step1',
+            reason: `Offline smoke Pass 1 Step 1 failed:\n${step1.errors.join('\n')}`,
+            fixInstructions: 'Fix static/tsc/eslint/build errors.',
+          };
+        }
+        const step2 = await runComponentPlaywrightGate({
+          repoRoot: job.repoRoot,
+          category: fixture.category,
+          slug: fixture.slug,
+          outputDir: previewTmpDir,
+        });
+        smokeState.metrics = step2.metrics;
+        smokeState.screenshots = step2.screenshots;
+        if (!step2.passed) {
+          return {
+            ok: false,
+            stage: 'step2',
+            reason: `Offline smoke Pass 1 Step 2 Playwright failed:\n${step2.errors.join('\n')}`,
+            fixInstructions: 'Fix runtime/motion/slider defects.',
+          };
+        }
+        return { ok: true };
+      },
+      repairCore: async (core) => core,
+      runPass2Package: async () => {
+        const packaged: ComponentPass2Payload = {
+          jsTwCode: fixture.jsTw,
+          tsCssCode: fixture.tsCss,
+          tsCssStyles: fixture.tsCssStyles,
+          jsCssCode: fixture.jsCss,
+          jsCssStyles: fixture.jsCssStyles,
+          promptMd: fixture.promptMd,
+        };
+        writePass2Artifacts({
+          componentDir,
+          pascalName: fixture.pascalName,
+          packaged,
+        });
+        return packaged;
+      },
+      verifyPass2: async () => {
+        const step1Pass2 = runStep1StaticGate({
+          repoRoot: job.repoRoot,
+          targetType: 'component',
+          targetDir: componentDir,
+          eslintTargets: [`registry/components/${fixture.category}/${fixture.pascalName}`],
+          componentSpec: { pascalName: fixture.pascalName, category: fixture.category, pass: 2 },
+        });
+        return step1Pass2.passed
+          ? { ok: true }
+          : { ok: false, reason: `Offline smoke Pass 2 Step 1 failed:\n${step1Pass2.errors.join('\n')}` };
+      },
     });
 
-    const step1 = runStep1StaticGate({
-      repoRoot: job.repoRoot,
-      targetType: 'component',
-      targetDir: componentDir,
-      eslintTargets: [`registry/components/${fixture.category}/${fixture.pascalName}`],
-      componentSpec: { pascalName: fixture.pascalName, category: fixture.category },
-    });
-    if (!step1.passed) {
-      throw new Error(`Offline smoke Step 1 failed:\n${step1.errors.join('\n')}`);
+    if (!flow.ok || !smokeState.metrics || !smokeState.screenshots) {
+      throw new Error(flow.ok ? 'Offline smoke missing metrics.' : flow.reason);
     }
 
-    const previewTmpDir = path.join(job.repoRoot, '.tmp', 'verify', fixture.slug);
-    const step2 = await runComponentPlaywrightGate({
-      repoRoot: job.repoRoot,
-      category: fixture.category,
-      slug: fixture.slug,
-      outputDir: previewTmpDir,
-    });
-    if (!step2.passed) {
-      throw new Error(`Offline smoke Step 2 Playwright failed:\n${step2.errors.join('\n')}`);
-    }
+    const { bundleKB, metrics, screenshots: shots } = smokeState;
 
-    const previews = copyPreviewScreenshots({
+    const previews = await copyPreviewScreenshots({
       repoRoot: job.repoRoot,
       slug: fixture.slug,
-      sourceFiles: [step2.screenshots.t100, step2.screenshots.t900, step2.screenshots.hover],
+      sourceFiles: [shots.t100, shots.t900, shots.hover],
     });
     runSyncSandbox(job.repoRoot);
     appendProcessedSource(job.repoRoot, {
@@ -215,25 +333,27 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       repo: null,
       path: null,
       status: 'approved',
-      reason: 'Offline smoke verified (Steps 1 & 2 passed; Step 3 requires GEMINI_API_KEY).',
+      reason: 'Offline 2-pass smoke verified (Pass 1 + Pass 2 + WebP previews; Step 3 Vision requires GEMINI_API_KEY).',
       processedAt: new Date().toISOString(),
     });
 
-    logger.info('Offline smoke component verified cleanly.', {
+    logger.info('Offline 2-pass smoke component verified cleanly.', {
       slug: fixture.slug,
       bundleKB,
-      metrics: step2.metrics,
+      metrics,
       previews,
     });
     return {
       status: 'dry-run',
       slug: fixture.slug,
       displayName: fixture.meta.displayName,
-      reason: `Steps 1 & 2 passed (variance ${step2.metrics.variancePercent}%, t100->t900 ${step2.metrics.t100ToT900DiffPercent}%, t900->hover ${step2.metrics.t900ToHoverDiffPercent}%). Step 3 Vision requires GEMINI_API_KEY.`,
+      pass1Passed: true,
+      pass2Completed: true,
+      reason: `2-pass smoke passed (variance ${metrics.variancePercent}%, t100->t900 ${metrics.t100ToT900DiffPercent}%, t900->hover ${metrics.t900ToHoverDiffPercent}%, slider ${metrics.propChangeDiffPercent ?? 'n/a'}%, webp=${previews.length}). Step 3 Vision requires GEMINI_API_KEY.`,
     };
   }
 
-  // 2. Live modes require explicit candidate info & duplicate check FIRST (zero wasted LLM calls)
+  // 2. Live modes require explicit candidate info & duplicate/naming check FIRST (zero wasted LLM calls)
   const sourceUrl =
     job.mode === 'mit' && job.repo
       ? parseCanonicalRepoPath(job.repo, job.filePath)
@@ -246,6 +366,19 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       ? path.basename(job.filePath, path.extname(job.filePath))
       : job.concept?.split(/[.,;]/)[0]?.slice(0, 40) || 'GeneratedComponent');
   const candidateSlug = toKebabSlug(candidateName);
+
+  if (job.customName) {
+    const nameCheck = validateStudioName(job.customName);
+    if (!nameCheck.valid) {
+      logger.warn(`Rejected candidate name "${job.customName}": ${nameCheck.reasons.join(' ')}`);
+      return {
+        status: 'rejected-name',
+        slug: candidateSlug,
+        displayName: job.customName,
+        reason: nameCheck.reasons.join(' '),
+      };
+    }
+  }
 
   const dupResult = await checkDuplicate(
     {
@@ -282,7 +415,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     licenseUrl?: string;
     notice?: string;
   } | null = null;
-  let core: ComponentCorePayload;
+  let initialCore: ComponentPass1Payload;
 
   if (job.mode === 'mit') {
     if (!job.repo || !job.filePath) {
@@ -323,7 +456,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     const res = await router.generateJson(
       {
         systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
-        userPrompt: buildMitAuditPrompt({
+        userPrompt: buildPass1MitAuditPrompt({
           category: job.category,
           repo: job.repo,
           filePath: job.filePath,
@@ -332,11 +465,11 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           rawSource,
         }),
         reasoningEffort: 'high',
-        maxTokens: 6000,
+        maxTokens: PASS1_MAX_TOKENS,
       },
-      ComponentCorePayloadSchema,
+      ComponentPass1PayloadSchema,
     );
-    core = res.data;
+    initialCore = res.data;
   } else {
     if (!job.concept) {
       throw new Error('Create mode requires --concept "<detailed concept>".');
@@ -351,203 +484,213 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     const res = await router.generateJson(
       {
         systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
-        userPrompt: buildCreateComponentPrompt({
+        userPrompt: buildPass1CreatePrompt({
           category: job.category,
           concept: job.concept,
           suggestedName: job.customName,
           refMetrics,
         }),
         reasoningEffort: 'high',
-        maxTokens: 6000,
+        maxTokens: PASS1_MAX_TOKENS,
       },
-      ComponentCorePayloadSchema,
+      ComponentPass1PayloadSchema,
     );
-    core = res.data;
+    initialCore = res.data;
   }
 
-  const pascalName = toPascalCase(job.customName || core.displayName);
-  const slug = toKebabSlug(core.slug || pascalName);
-  core = { ...core, slug };
+  const pascalName = toPascalCase(job.customName || initialCore.displayName);
+  const slug = toKebabSlug(initialCore.slug || pascalName);
+  const nameValidation = validateStudioName(pascalName);
+  if (!nameValidation.valid) {
+    logger.warn(`Generated name "${pascalName}" failed Liquid Glass naming check: ${nameValidation.reasons.join(' ')}`);
+    return discardCandidate(
+      job,
+      slug,
+      pascalName,
+      sourceUrl,
+      `Naming policy rejection: ${nameValidation.reasons.join(' ')}`,
+    );
+  }
+  initialCore = { ...initialCore, slug };
 
   const componentDir = path.join(job.repoRoot, 'registry', 'components', job.category, pascalName);
   const previewTmpDir = path.join(job.repoRoot, '.tmp', 'verify', slug);
 
-  let repairPasses = 0;
-  let lastStep1Notes: string[] = [];
-  let lastStep2Metrics: {
-    variancePercent: number;
-    t100ToT900DiffPercent: number;
-    t900ToHoverDiffPercent: number;
-    desktopOverflowPx: number;
-    mobileOverflowPx: number;
-  } | null = null;
-  let lastVisionVerdict: Awaited<ReturnType<typeof evaluateComponentWithVision>> | null = null;
-  let bundleKB = 0;
+  const runState: {
+    lastStep1Notes: string[];
+    lastStep2Metrics: {
+      variancePercent: number;
+      t100ToT900DiffPercent: number;
+      t900ToHoverDiffPercent: number;
+      propChangeDiffPercent?: number;
+      desktopOverflowPx: number;
+      mobileOverflowPx: number;
+    } | null;
+    lastVisionVerdict: VisionVerdict | null;
+    bundleKB: number;
+  } = {
+    lastStep1Notes: [],
+    lastStep2Metrics: null,
+    lastVisionVerdict: null,
+    bundleKB: 0,
+  };
 
-  // 4. Variant conversion + 3-Step Verification Gate with up to MAX_RETRIES_PER_ITEM repairs
-  for (let attempt = 0; attempt <= config.maxRetriesPerItem; attempt++) {
-    const variantsRes = await router.generateJson(
-      {
-        systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
-        userPrompt: buildVariantConversionPrompt({
-          displayName: pascalName,
-          category: job.category,
-          tsTwCode: core.tsTwCode,
-        }),
-        reasoningEffort: 'medium',
-        maxTokens: 6000,
-      },
-      ComponentVariantsPayloadSchema,
-    );
-
-    bundleKB = writeComponentArtifacts({
-      componentDir,
-      pascalName,
-      core,
-      variants: variantsRes.data,
-      category: job.category,
-      license: verifiedLicense,
-      sourceUrl,
-      attribution,
-    });
-
-    const step1 = runStep1StaticGate({
-      repoRoot: job.repoRoot,
-      targetType: 'component',
-      targetDir: componentDir,
-      eslintTargets: [`registry/components/${job.category}/${pascalName}`],
-      componentSpec: { pascalName, category: job.category },
-    });
-    lastStep1Notes = step1.notes;
-
-    if (!step1.passed) {
-      logger.warn(`Step 1 failed (attempt ${attempt + 1})`, step1.errors);
-      if (attempt >= config.maxRetriesPerItem) {
-        fs.rmSync(componentDir, { recursive: true, force: true });
-        return discardCandidate(job, slug, core.displayName, sourceUrl, `Step 1 failed: ${step1.errors.join('; ')}`);
-      }
-      repairPasses++;
-      const repair = await router.generateJson(
-        {
-          systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
-          userPrompt: buildRepairComponentPrompt({
-            displayName: pascalName,
-            category: job.category,
-            tsTwCode: core.tsTwCode,
-            demoCode: core.demoCode,
-            propsSchemaJson: JSON.stringify(core.propsSchema),
-            defectReport: step1.errors.join('\n'),
-            fixInstructions: 'Fix every static/hygiene/TypeScript/ESLint/build error listed above.',
-          }),
-          reasoningEffort: 'medium',
-          maxTokens: 12000,
-        },
-        ComponentCorePayloadSchema,
-      );
-      core = { ...repair.data, slug };
-      continue;
-    }
-
-    const step2 = await runComponentPlaywrightGate({
-      repoRoot: job.repoRoot,
-      category: job.category,
-      slug,
-      outputDir: previewTmpDir,
-    });
-    lastStep2Metrics = step2.metrics;
-
-    if (!step2.passed) {
-      logger.warn(`Step 2 Playwright failed (attempt ${attempt + 1})`, step2.errors);
-      if (attempt >= config.maxRetriesPerItem) {
-        fs.rmSync(componentDir, { recursive: true, force: true });
-        return discardCandidate(job, slug, core.displayName, sourceUrl, `Step 2 failed: ${step2.errors.join('; ')}`);
-      }
-      repairPasses++;
-      const repair = await router.generateJson(
-        {
-          systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
-          userPrompt: buildRepairComponentPrompt({
-            displayName: pascalName,
-            category: job.category,
-            tsTwCode: core.tsTwCode,
-            demoCode: core.demoCode,
-            propsSchemaJson: JSON.stringify(core.propsSchema),
-            defectReport: step2.errors.join('\n'),
-            fixInstructions:
-              'Fix runtime errors, ensure visible non-blank rendering on #060010, and ensure strong continuous motion + pointer hover response.',
-          }),
-          reasoningEffort: 'medium',
-          maxTokens: 12000,
-        },
-        ComponentCorePayloadSchema,
-      );
-      core = { ...repair.data, slug };
-      continue;
-    }
-
-    if (!config.geminiApiKey && !config.nvidiaApiKey) {
-      fs.rmSync(componentDir, { recursive: true, force: true });
-      throw new Error('GEMINI_API_KEY or NVIDIA_API_KEY is required for Step 3 independent Vision Critique.');
-    }
-
-    const verdict = await evaluateComponentWithVision({
-      router,
-      slug,
-      displayName: core.displayName,
-      category: job.category,
-      description: core.description,
-      screenshots: step2.screenshots,
-      pixelDiffMetrics: {
-        variancePercent: step2.metrics.variancePercent,
-        t100ToT900DiffPercent: step2.metrics.t100ToT900DiffPercent,
-        t900ToHoverDiffPercent: step2.metrics.t900ToHoverDiffPercent,
-      },
-    });
-    lastVisionVerdict = verdict;
-
-    if (verdict.pass) {
-      break;
-    }
-
-    if (attempt >= config.maxRetriesPerItem) {
-      fs.rmSync(componentDir, { recursive: true, force: true });
-      return discardCandidate(
-        job,
-        slug,
-        core.displayName,
+  // 4. Execute strict 2-pass flow:
+  //    Pass 1 (Core Proof) -> Step 1 + Step 2 (motion + slider) + Step 3 (Vision >= 8.5/10)
+  //    Pass 2 (Packaging: JS-TW, TS-CSS, JS-CSS, A-to-Z prompt.md) -> Step 1 full check
+  const flow = await executeTwoPassComponentFlow<ComponentPass1Payload, ComponentPass2Payload>({
+    maxRetries: config.maxRetriesPerItem,
+    initialCore,
+    runPass1Checks: async (core) => {
+      runState.bundleKB = writePass1Artifacts({
+        componentDir,
+        pascalName,
+        core,
+        category: job.category,
+        license: verifiedLicense,
         sourceUrl,
-        `Vision score ${verdict.overallScore}/10 < 8 after ${repairPasses} repair pass(es). Defects: ${verdict.defects.join('; ')}`,
-      );
-    }
+        attribution,
+      });
 
-    repairPasses++;
-    const repair = await router.generateJson(
-      {
-        systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
-        userPrompt: buildRepairComponentPrompt({
-          displayName: pascalName,
-          category: job.category,
-          tsTwCode: core.tsTwCode,
-          demoCode: core.demoCode,
-          propsSchemaJson: JSON.stringify(core.propsSchema),
-          defectReport: verdict.defects.join('\n'),
+      const step1 = runStep1StaticGate({
+        repoRoot: job.repoRoot,
+        targetType: 'component',
+        targetDir: componentDir,
+        eslintTargets: [`registry/components/${job.category}/${pascalName}`],
+        componentSpec: { pascalName, category: job.category, pass: 1 },
+      });
+      runState.lastStep1Notes = step1.notes;
+      if (!step1.passed) {
+        return {
+          ok: false,
+          stage: 'step1',
+          reason: `Pass 1 Step 1 failed: ${step1.errors.join('; ')}`,
+          fixInstructions: 'Fix every static/hygiene/TypeScript/ESLint/build error listed above.',
+        };
+      }
+
+      const step2 = await runComponentPlaywrightGate({
+        repoRoot: job.repoRoot,
+        category: job.category,
+        slug,
+        outputDir: previewTmpDir,
+      });
+      runState.lastStep2Metrics = step2.metrics;
+      if (!step2.passed) {
+        return {
+          ok: false,
+          stage: 'step2',
+          reason: `Pass 1 Step 2 failed: ${step2.errors.join('; ')}`,
+          fixInstructions:
+            'Fix runtime errors, ensure visible non-blank Liquid Glass rendering on Midnight Cobalt/Glacier Mist, strong continuous motion + hover response, and make interactive props visibly update the canvas/DOM.',
+        };
+      }
+
+      if (!config.geminiApiKey && !config.nvidiaApiKey) {
+        throw new Error('GEMINI_API_KEY or NVIDIA_API_KEY is required for Step 3 independent Vision Critique.');
+      }
+
+      const verdict = await evaluateComponentWithVision({
+        router,
+        slug,
+        displayName: core.displayName,
+        category: job.category,
+        description: core.description,
+        screenshots: step2.screenshots,
+        pixelDiffMetrics: {
+          variancePercent: step2.metrics.variancePercent,
+          t100ToT900DiffPercent: step2.metrics.t100ToT900DiffPercent,
+          t900ToHoverDiffPercent: step2.metrics.t900ToHoverDiffPercent,
+          propChangeDiffPercent: step2.metrics.propChangeDiffPercent,
+        },
+      });
+      runState.lastVisionVerdict = verdict;
+      if (!verdict.pass) {
+        return {
+          ok: false,
+          stage: 'step3',
+          reason: `Vision score ${verdict.overallScore}/10 < ${VISION_PASS_THRESHOLD}. Defects: ${verdict.defects.join('; ')}`,
           fixInstructions: verdict.concreteFixInstructions,
-        }),
-        reasoningEffort: 'medium',
-        maxTokens: 6000,
-      },
-      ComponentCorePayloadSchema,
-    );
-    core = { ...repair.data, slug };
-  }
+        };
+      }
 
-  if (!lastVisionVerdict || !lastVisionVerdict.pass || !lastStep2Metrics) {
+      return { ok: true };
+    },
+    repairCore: async (core, reason, fixInstructions) => {
+      const repair = await router.generateJson(
+        {
+          systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
+          userPrompt: buildPass1RepairPrompt({
+            displayName: pascalName,
+            category: job.category,
+            tsTwCode: core.tsTwCode,
+            demoCode: core.demoCode,
+            propsSchemaJson: JSON.stringify(core.propsSchema),
+            defectReport: reason,
+            fixInstructions,
+          }),
+          reasoningEffort: 'medium',
+          maxTokens: PASS1_MAX_TOKENS,
+        },
+        ComponentPass1PayloadSchema,
+      );
+      return { ...repair.data, slug };
+    },
+    runPass2Package: async (verifiedCore) => {
+      logger.info(`Pass 1 verified for "${slug}" — starting Pass 2 packaging (variants + A-to-Z prompt.md)`);
+      const packRes = await router.generateJson(
+        {
+          systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
+          userPrompt: buildPass2PackagingPrompt({
+            displayName: pascalName,
+            slug,
+            category: job.category,
+            description: verifiedCore.description,
+            dependencies: verifiedCore.dependencies,
+            license: verifiedLicense,
+            propsSchemaJson: JSON.stringify(verifiedCore.propsSchema),
+            tsTwCode: verifiedCore.tsTwCode,
+          }),
+          reasoningEffort: 'medium',
+          maxTokens: PASS2_MAX_TOKENS,
+        },
+        ComponentPass2PayloadSchema,
+      );
+      writePass2Artifacts({
+        componentDir,
+        pascalName,
+        packaged: packRes.data,
+      });
+      return packRes.data;
+    },
+    verifyPass2: async () => {
+      const step1Pass2 = runStep1StaticGate({
+        repoRoot: job.repoRoot,
+        targetType: 'component',
+        targetDir: componentDir,
+        eslintTargets: [`registry/components/${job.category}/${pascalName}`],
+        componentSpec: { pascalName, category: job.category, pass: 2 },
+      });
+      runState.lastStep1Notes = [...runState.lastStep1Notes, ...step1Pass2.notes];
+      return step1Pass2.passed
+        ? { ok: true }
+        : { ok: false, reason: `Pass 2 packaging verification failed: ${step1Pass2.errors.join('; ')}` };
+    },
+  });
+
+  if (!flow.ok || !runState.lastVisionVerdict || !runState.lastStep2Metrics) {
     fs.rmSync(componentDir, { recursive: true, force: true });
-    return discardCandidate(job, slug, core.displayName, sourceUrl, 'Verification loop ended without a passing verdict.');
+    const reason = flow.ok ? 'Verification ended without passing verdict.' : flow.reason;
+    return discardCandidate(job, slug, initialCore.displayName, sourceUrl, reason);
   }
 
-  // 5. Publish verified Draft PR
-  const previews = copyPreviewScreenshots({
+  const verifiedCore: ComponentPass1Payload = flow.core;
+  const finalVision: VisionVerdict = runState.lastVisionVerdict;
+  const finalMetrics = runState.lastStep2Metrics;
+  const { bundleKB, lastStep1Notes } = runState;
+
+  // 5. Compress previews to WebP (<= 1200px wide) & publish Draft PR
+  const previews = await copyPreviewScreenshots({
     repoRoot: job.repoRoot,
     slug,
     sourceFiles: [
@@ -560,10 +703,10 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
 
   appendProcessedSource(job.repoRoot, {
     slug,
-    name: core.displayName,
+    name: verifiedCore.displayName,
     type: 'component',
     category: job.category,
-    tags: core.tags,
+    tags: verifiedCore.tags,
     sourceUrl,
     repo: job.repo ?? null,
     path: job.filePath ?? null,
@@ -577,6 +720,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     githubRepository: config.githubRepository,
     githubToken: config.githubToken,
     noPush: job.noPush,
+    labels: job.prLabels ?? ['ready-for-review'],
     stagePaths: [
       `registry/components/${job.category}/${pascalName}`,
       `registry/previews/${slug}`,
@@ -584,11 +728,11 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       'registry/processed-sources.json',
       'sandbox/src/generated/registry.ts',
     ],
-    summary: core.description,
+    summary: verifiedCore.description,
     meta: {
       schemaVersion: 1,
       slug,
-      displayName: core.displayName,
+      displayName: verifiedCore.displayName,
       type: 'component',
       category: job.category,
       license: verifiedLicense,
@@ -599,17 +743,18 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
         step1Notes: lastStep1Notes,
         step2PlaywrightPass: true,
         step2PixelDiff: {
-          variancePercent: lastStep2Metrics.variancePercent,
-          t100ToT900DiffPercent: lastStep2Metrics.t100ToT900DiffPercent,
-          t900ToHoverDiffPercent: lastStep2Metrics.t900ToHoverDiffPercent,
-          desktopOverflowPx: lastStep2Metrics.desktopOverflowPx,
-          mobileOverflowPx: lastStep2Metrics.mobileOverflowPx,
+          variancePercent: finalMetrics.variancePercent,
+          t100ToT900DiffPercent: finalMetrics.t100ToT900DiffPercent,
+          t900ToHoverDiffPercent: finalMetrics.t900ToHoverDiffPercent,
+          propChangeDiffPercent: finalMetrics.propChangeDiffPercent,
+          desktopOverflowPx: finalMetrics.desktopOverflowPx,
+          mobileOverflowPx: finalMetrics.mobileOverflowPx,
         },
-        step3VisionScore: lastVisionVerdict.overallScore,
-        step3Subscores: lastVisionVerdict.subscores,
-        repairPasses,
+        step3VisionScore: finalVision.overallScore,
+        step3Subscores: finalVision.subscores,
+        repairPasses: flow.repairPasses,
       },
-      dependencies: core.dependencies,
+      dependencies: verifiedCore.dependencies,
       bundleKB,
       screenshots: previews,
       branch,
@@ -620,10 +765,12 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
   return {
     status: prResult.published ? 'published' : 'dry-run',
     slug,
-    displayName: core.displayName,
+    displayName: verifiedCore.displayName,
     prUrl: prResult.prUrl,
     draftFilePath: prResult.draftFilePath,
-    visionScore: lastVisionVerdict.overallScore,
+    visionScore: finalVision.overallScore,
+    pass1Passed: true,
+    pass2Completed: true,
   };
 }
 
@@ -655,5 +802,5 @@ function discardCandidate(
     reason,
     processedAt: new Date().toISOString(),
   });
-  return { status: 'discarded-quality', slug, displayName, reason };
+  return { status: 'discarded-quality', slug, displayName, reason, pass1Passed: false, pass2Completed: false };
 }

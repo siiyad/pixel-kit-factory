@@ -1,4 +1,12 @@
-import type { RegistryComponentEntry, SiteMetaPlan, VisualInspirationMetrics } from '../shared/index.js';
+import {
+  GLACIER_MIST,
+  LIQUID_GLASS_SITE_RULES,
+  MIDNIGHT_COBALT,
+  type RegistryComponentEntry,
+  type SiteMetaPlan,
+  type VisualInspirationMetrics,
+} from '../shared/index.js';
+import { formatBlueprintForPrompt, type DesignTokenBlueprint } from './extract-blueprint.js';
 
 export const SITE_SECTIONS = [
   'Navbar',
@@ -14,12 +22,14 @@ export type SiteSectionName = (typeof SITE_SECTIONS)[number];
 
 export const SITE_ARCHITECT_SYSTEM = `You are a Principal Creative Director & Frontend Systems Architect building modular, flagship multi-section website templates for Pixel-Kit Factory.
 
+${LIQUID_GLASS_SITE_RULES}
+
 STRICT ENGINEERING & ANTI-SLOP RULES:
 - Use React 19, TypeScript strict mode, Tailwind CSS v4, motion/react, and lucide-react.
-- NO generic purple-to-blue gradients. Keep obsidian #060010 (or declared theme bg) with restrained accents, crisp hairline borders, strong WCAG AA contrast, and generous spacing.
+- Default to Midnight Cobalt (${MIDNIGHT_COBALT.bg} / ${MIDNIGHT_COBALT.accent}) or Glacier Mist (${GLACIER_MIST.bg} / ${GLACIER_MIST.accent}). NO orange/gold defaults, NO purple-neon AI gradients, NO neumorphism, NO boxy wireframes.
 - NO transition: all / transition-all. Animate transform and opacity only.
 - NO broken stock images or external placeholder photo URLs. Build crisp inline SVG schematics/diagrams and compose the supplied verified Pixel-Kit registry components genuinely.
-- NO fake customer counts, fabricated quotes/testimonials, or lorem ipsum copy. Label real open standards/stack layers cleanly in LogoStrip.
+- NO fake customer counts, fake star counts, sparkle badges, fabricated quotes/testimonials, or lorem ipsum copy. Label real open standards/stack layers cleanly in LogoStrip.
 - Ensure every section is responsive from 390px mobile to 1440px+ desktop with overflow-x-clip safety and minmax(0, 1fr) grid tracks.
 - Every interactive control must have crisp :focus-visible styling and accessible ARIA labels.
 - Return STRICT JSON ONLY.`;
@@ -28,11 +38,9 @@ export function buildSitePlanPrompt(params: {
   slug: string;
   style: string;
   selectedComponents: RegistryComponentEntry[];
-  refMetrics?: VisualInspirationMetrics | null;
+  refMetrics?: DesignTokenBlueprint | VisualInspirationMetrics | null;
 }): string {
-  const refBlock = params.refMetrics
-    ? `\nClean-room visual reference hints (zero code scraped):\n- Theme hint: ${params.refMetrics.themeHint}\n- Palette hints: ${params.refMetrics.dominantHexPalette.join(', ') || 'none'}\n- Font hints: ${params.refMetrics.fontHints.join(', ') || 'none'}\n`
-    : '';
+  const refBlock = formatBlueprintForPrompt(params.refMetrics);
 
   return `Plan an original flagship multi-section website template.
 Slug: ${params.slug}
@@ -42,12 +50,12 @@ ${params.selectedComponents.map((c) => `- ${c.displayName} (${c.category}): @reg
 ${refBlock}
 Return STRICT JSON:
 {
-  "displayName": "Short 2-3 word Template Title",
+  "displayName": "Restrained 2-word Studio Title",
   "description": "Concise 1-2 sentence description (min 20 chars).",
   "tags": ["tag1", "tag2", "tag3", "tag4"],
-  "accentHex": "#38f2c8",
-  "bgHex": "#060010",
-  "inkHex": "#f4f2f8",
+  "accentHex": "${MIDNIGHT_COBALT.accent}",
+  "bgHex": "${MIDNIGHT_COBALT.bg}",
+  "inkHex": "${MIDNIGHT_COBALT.ink}",
   "brandName": "Fictional but grounded product brand name",
   "tagline": "Sharp 6-10 word editorial headline"
 }`;

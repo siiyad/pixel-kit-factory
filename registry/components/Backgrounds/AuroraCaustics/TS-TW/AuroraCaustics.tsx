@@ -97,7 +97,7 @@ void main() {
 function hexToRgbTuple(hex: string): [number, number, number] {
   const clean = hex.trim().replace(/^#/, '');
   const full = clean.length === 3 ? clean.split('').map((c) => c + c).join('') : clean;
-  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.22, 0.95, 0.78];
+  if (!/^[0-9a-fA-F]{6}$/.test(full)) return [0.23, 0.51, 0.96];
   const r = Number.parseInt(full.slice(0, 2), 16) / 255;
   const g = Number.parseInt(full.slice(2, 4), 16) / 255;
   const b = Number.parseInt(full.slice(4, 6), 16) / 255;
@@ -108,8 +108,8 @@ export function AuroraCaustics({
   speed = 1.0,
   intensity = 1.15,
   warp = 1.9,
-  primaryColor = '#38f2c8',
-  secondaryColor = '#3c8c9e',
+  primaryColor = '#3B82F6',
+  secondaryColor = '#0D9488',
   interactive = true,
   className = '',
 }: AuroraCausticsProps) {
@@ -166,7 +166,7 @@ export function AuroraCaustics({
       uWarp: { value: warp },
       uPrimaryColor: { value: hexToRgbTuple(primaryColor) },
       uSecondaryColor: { value: hexToRgbTuple(secondaryColor) },
-      uBaseColor: { value: hexToRgbTuple('#060010') },
+      uBaseColor: { value: hexToRgbTuple('#060913') },
     };
     uniformsRef.current = uniforms;
 
@@ -252,7 +252,7 @@ export function AuroraCaustics({
     <div
       ref={containerRef}
       data-component-root="aurora-caustics"
-      className={`relative h-full w-full overflow-hidden bg-[#060010] ${className}`}
+      className={`relative h-full w-full overflow-hidden bg-[#060913] ${className}`}
     />
   );
 }

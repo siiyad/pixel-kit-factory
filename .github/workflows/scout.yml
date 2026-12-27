@@ -1,0 +1,56 @@
+name: Cloud Scout Queue
+
+on:
+  schedule:
+    # Lightweight check every 12 hours — zero Playwright, zero LLM calls
+    - cron: '15 */12 * * *'
+  workflow_dispatch:
+    inputs:
+      limit:
+        description: 'Max queue:ready issues to open per run'
+        required: false
+        type: string
+        default: '3'
+      dry_run:
+        description: 'Dry run without creating issues'
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  issues: write
+
+jobs:
+  scout-mit-candidates:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+      LIVE_REGISTRY_URL: ${{ vars.LIVE_REGISTRY_URL }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run lightweight MIT scout
+        env:
+          INPUT_LIMIT: ${{ inputs.limit || '3' }}
+          INPUT_DRY_RUN: ${{ inputs.dry_run || false }}
+        run: |
+          set -euo pipefail
+          ARGS=(--limit "$INPUT_LIMIT")
+          if [[ "$INPUT_DRY_RUN" == "true" ]]; then
+            ARGS+=(--dry-run)
+          fi
+          npm run scout -- "${ARGS[@]}"

@@ -49,13 +49,13 @@
       "name": "primaryColor",
       "label": "Primary Accent",
       "type": "color",
-      "defaultValue": "#38f2c8"
+      "defaultValue": "#3B82F6"
     },
     {
       "name": "secondaryColor",
       "label": "Secondary Tone",
       "type": "color",
-      "defaultValue": "#3c8c9e"
+      "defaultValue": "#0D9488"
     },
     {
       "name": "interactive",
@@ -65,5 +65,5 @@
     }
   ],
   "bundleKB": 8.13,
-  "createdAt": "2026-12-27T05:12:47.918Z"
+  "createdAt": "2026-12-27T12:44:39.019Z"
 }

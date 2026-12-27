@@ -1,64 +1,101 @@
 {
-  "schemaVersion": 1,
+  "schemaVersion": 2,
+  "mitCandidates": [
+    {
+      "repo": "magicuidesign/magicui",
+      "slug": "cobalt-studio",
+      "style": "Midnight Cobalt (#060913 / #3B82F6) macOS Liquid Glass developer product landing page inspired by MIT component craft",
+      "tags": ["mit", "liquid-glass", "devtools", "dark", "landing"],
+      "license": "MIT"
+    },
+    {
+      "repo": "ibelick/motion-primitives",
+      "slug": "glacier-motion",
+      "style": "Glacier Mist (#F2F5F8 / #0D9488) tactile motion design system showcase with curved squircle cards and optical 1px rims",
+      "tags": ["mit", "motion", "light", "design-system", "editorial"],
+      "license": "MIT"
+    },
+    {
+      "repo": "nolly-studio/cult-ui",
+      "slug": "slate-archive",
+      "style": "Midnight Cobalt studio portfolio and interactive component workbench with layered glass panels and restrained spring motion",
+      "tags": ["mit", "studio", "workbench", "dark", "portfolio"],
+      "license": "MIT"
+    },
+    {
+      "repo": "imskyleen/animate-ui",
+      "slug": "optical-kit",
+      "style": "Glacier Mist documentation and interactive showcase for accessible micro-interaction primitives",
+      "tags": ["mit", "docs", "accessible", "light", "micro"],
+      "license": "MIT"
+    },
+    {
+      "repo": "origin-space/originui",
+      "slug": "mineral-forms",
+      "style": "Clean Glacier Mist UI primitives gallery highlighting keyboard focus, optical hairlines, and calm Swiss rhythm",
+      "tags": ["mit", "forms", "primitives", "light", "swiss"],
+      "license": "MIT"
+    }
+  ],
   "templates": [
     {
       "slug": "kestrel-telemetry",
-      "style": "Dark atmospheric edge inference & WebGL shader observability platform",
+      "style": "Midnight Cobalt (#060913 / #3B82F6) edge inference & WebGL shader observability platform with Liquid Glass squircle cards",
       "tags": ["devtools", "observability", "webgl", "dark", "saas"]
     },
     {
       "slug": "halcyon-acoustics",
-      "style": "Precision dark studio hardware page for modular spatial audio synthesizers",
+      "style": "Midnight Cobalt studio hardware page for modular spatial audio synthesizers with optical 1px rim framing",
       "tags": ["audio", "hardware", "minimal", "dark", "product"]
     },
     {
       "slug": "meridian-foundry",
-      "style": "High-contrast brutalist editorial showcase for an independent digital type foundry",
-      "tags": ["typography", "editorial", "foundry", "minimal", "creative"]
+      "style": "Glacier Mist (#F2F5F8 / #0D9488) editorial showcase for an independent digital type foundry",
+      "tags": ["typography", "editorial", "foundry", "light", "creative"]
     },
     {
       "slug": "cinder-compute",
-      "style": "Technical obsidian cloud GPU cluster platform with live workload routing aesthetic",
+      "style": "Midnight Cobalt cloud GPU cluster platform with live workload routing aesthetic and curved 24px glass surfaces",
       "tags": ["cloud", "gpu", "infra", "dark", "developer"]
     },
     {
       "slug": "solstice-grid",
-      "style": "Climate telemetry and renewable microgrid control software with clean mineral teal palette",
-      "tags": ["climate", "energy", "telemetry", "b2b", "platform"]
+      "style": "Glacier Mist climate telemetry and renewable microgrid control software with clean mineral teal (#0D9488) palette",
+      "tags": ["climate", "energy", "telemetry", "b2b", "light"]
     },
     {
       "slug": "vector-atelier",
-      "style": "Creative engineering agency portfolio featuring crisp motion grammar and modular case index",
+      "style": "Midnight Cobalt creative engineering studio portfolio featuring crisp motion grammar and modular case index",
       "tags": ["agency", "studio", "portfolio", "motion", "creative"]
     },
     {
-      "slug": "obsidian-vaultdb",
-      "style": "Local-first encrypted SQLite synchronization engine landing page for systems engineers",
+      "slug": "slate-vault",
+      "style": "Local-first encrypted SQLite synchronization engine landing page in Midnight Cobalt with crisp mono-numeric hierarchy",
       "tags": ["database", "local-first", "security", "devtools", "dark"]
     },
     {
       "slug": "prism-optics",
-      "style": "Photonics and computational imaging lab site with crisp glassmorphic restraint",
-      "tags": ["science", "optics", "imaging", "lab", "technical"]
+      "style": "Glacier Mist photonics and computational imaging lab site with optical glass restraint and zero clutter",
+      "tags": ["science", "optics", "imaging", "lab", "light"]
     },
     {
-      "slug": "driftline-logistics",
-      "style": "Autonomous maritime freight routing platform with crisp Swiss-grid typography",
+      "slug": "driftline-freight",
+      "style": "Autonomous maritime freight routing platform with crisp Swiss-grid typography in Glacier Mist",
       "tags": ["logistics", "maritime", "enterprise", "grid", "saas"]
     },
     {
       "slug": "lattice-cad",
-      "style": "Browser-native parametric CAD workspace marketing page with dark drafting contrast",
+      "style": "Browser-native parametric CAD workspace marketing page in Midnight Cobalt drafting contrast",
       "tags": ["cad", "3d", "engineering", "browser", "workspace"]
     },
     {
-      "slug": "nocturne-publishing",
-      "style": "Independent technical monograph press with archival editorial cadence",
+      "slug": "nocturne-press",
+      "style": "Independent technical monograph press with archival editorial cadence in Midnight Cobalt",
       "tags": ["publishing", "books", "editorial", "dark", "culture"]
     },
     {
-      "slug": "cobalt-payments",
-      "style": "Developer-first multi-currency treasury API platform with crisp mono-numeric hierarchy",
+      "slug": "cobalt-treasury",
+      "style": "Developer-first multi-currency treasury API platform in Midnight Cobalt (#060913 / #3B82F6) with crisp tabular hierarchy",
       "tags": ["fintech", "api", "treasury", "b2b", "developer"]
     }
   ]

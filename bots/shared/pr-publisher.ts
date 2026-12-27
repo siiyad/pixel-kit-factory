@@ -1,6 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
+import sharp from 'sharp';
 import {
   PixelKitPrMetaSchema,
   ProcessedSourcesFileSchema,
@@ -12,21 +13,32 @@ import { createLogger } from './logger.js';
 
 const logger = createLogger('pr-publisher');
 
-export function copyPreviewScreenshots(params: {
+export const MAX_PREVIEW_WIDTH_PX = 1200;
+export const PREVIEW_WEBP_QUALITY = 82;
+
+export async function copyPreviewScreenshots(params: {
   repoRoot: string;
   slug: string;
   sourceFiles: string[];
-}): string[] {
+  maxWidthPx?: number;
+  quality?: number;
+}): Promise<string[]> {
   const targetDir = path.join(params.repoRoot, 'registry', 'previews', params.slug);
   fs.mkdirSync(targetDir, { recursive: true });
+  const maxWidth = params.maxWidthPx ?? MAX_PREVIEW_WIDTH_PX;
+  const quality = params.quality ?? PREVIEW_WEBP_QUALITY;
   const relativePaths: string[] = [];
 
   for (const src of params.sourceFiles) {
     if (!fs.existsSync(src)) continue;
-    const baseName = path.basename(src);
-    const dest = path.join(targetDir, baseName);
-    fs.copyFileSync(src, dest);
-    relativePaths.push(`registry/previews/${params.slug}/${baseName}`);
+    const stem = path.basename(src, path.extname(src));
+    const webpName = `${stem}.webp`;
+    const dest = path.join(targetDir, webpName);
+    await sharp(src)
+      .resize({ width: maxWidth, withoutEnlargement: true })
+      .webp({ quality })
+      .toFile(dest);
+    relativePaths.push(`registry/previews/${params.slug}/${webpName}`);
   }
   return relativePaths;
 }
@@ -69,6 +81,7 @@ export function buildPrBody(meta: PixelKitPrMeta, summary: string, githubReposit
   if (d.variancePercent !== undefined) diffLines.push(`- Variance: **${d.variancePercent}%**`);
   if (d.t100ToT900DiffPercent !== undefined) diffLines.push(`- Motion \`t100 -> t900\`: **${d.t100ToT900DiffPercent}%**`);
   if (d.t900ToHoverDiffPercent !== undefined) diffLines.push(`- Interaction \`t900 -> hover\`: **${d.t900ToHoverDiffPercent}%**`);
+  if (d.propChangeDiffPercent !== undefined) diffLines.push(`- Props slider delta: **${d.propChangeDiffPercent}%**`);
   if (d.desktopOverflowPx !== undefined) diffLines.push(`- Desktop overflow: **${d.desktopOverflowPx}px**`);
   if (d.mobileOverflowPx !== undefined) diffLines.push(`- Mobile overflow: **${d.mobileOverflowPx}px**`);
 
@@ -108,6 +121,7 @@ export interface PublishDraftPrOptions {
   meta: PixelKitPrMeta;
   summary: string;
   stagePaths: string[];
+  labels?: string[];
   githubRepository?: string;
   githubToken?: string;
   baseBranch?: string;
@@ -186,7 +200,23 @@ export async function publishDraftPr(options: PublishDraftPrOptions): Promise<Pu
     throw new Error(`GitHub Draft PR creation failed (HTTP ${prResponse.status}): ${errBody}`);
   }
 
-  const prData = (await prResponse.json()) as { html_url?: string };
+  const prData = (await prResponse.json()) as { html_url?: string; number?: number };
+
+  if (options.labels && options.labels.length > 0 && prData.number) {
+    await fetchFn(`https://api.github.com/repos/${options.githubRepository}/issues/${prData.number}/labels`, {
+      method: 'POST',
+      headers: {
+        Accept: 'application/vnd.github+json',
+        Authorization: `Bearer ${options.githubToken}`,
+        'Content-Type': 'application/json',
+        'User-Agent': 'pixel-kit-factory/1.0',
+      },
+      body: JSON.stringify({ labels: options.labels }),
+    }).catch((err) => {
+      logger.warn(`Failed to apply PR labels (${options.labels?.join(', ')}):`, err);
+    });
+  }
+
   logger.info(`Opened Draft PR: ${prData.html_url ?? validated.branch}`);
   return {
     published: true,
