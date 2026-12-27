@@ -40,6 +40,17 @@ export interface SandboxTemplateEntry {
 
 export const SANDBOX_COMPONENTS: SandboxComponentEntry[] = [
   {
+    slug: "rim-beam",
+    displayName: "RimBeam",
+    category: "Animations",
+    description: "High-performance liquid glass border optical beam utilizing GPU-composited motion values for macOS style ambient edge lighting.",
+    license: "MIT",
+    dependencies: ["motion"],
+    bundleKB: 1.9,
+    propsSchema: [{"name":"duration","label":"Duration (s)","type":"number","defaultValue":6,"min":1,"max":15,"step":0.5},{"name":"size","label":"Beam Size","type":"number","defaultValue":60,"min":20,"max":150,"step":5},{"name":"borderWidth","label":"Border Width","type":"number","defaultValue":1.5,"min":0.5,"max":4,"step":0.5},{"name":"reverse","label":"Reverse Direction","type":"boolean","defaultValue":false}],
+    loadDemo: () => import("@registry/components/Animations/RimBeam/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
+  },
+  {
     slug: "aurora-caustics",
     displayName: "Aurora Caustics",
     category: "Backgrounds",

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T12:48:06.739Z",
+  "updatedAt": "2026-12-27T14:54:43.092Z",
   "entries": [
     {
       "slug": "kestrel-telemetry",
@@ -40,6 +40,41 @@
       "status": "approved",
       "reason": "Offline 2-pass smoke verified (Pass 1 + Pass 2 + WebP previews; Step 3 Vision requires GEMINI_API_KEY).",
       "processedAt": "2026-12-27T12:48:06.734Z"
+    },
+    {
+      "slug": "drift-marquee",
+      "name": "DriftMarquee",
+      "type": "component",
+      "category": "Animations",
+      "tags": [
+        "mit",
+        "motion",
+        "marquee",
+        "loop"
+      ],
+      "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/marquee.tsx",
+      "repo": "magicuidesign/magicui",
+      "path": "apps/www/registry/magicui/marquee.tsx",
+      "status": "discarded-quality",
+      "reason": "Pass 1 Step 1 failed: Sandbox TypeScript check failed:\nregistry/components/Animations/DriftMarquee/TS-TW/DriftMarquee.tsx(43,298): error TS1109: Expression expected.\nregistry/components/Animations/DriftMarquee/TS-TW/DriftMarquee.tsx(45,7): error TS1109: Expression expected.\nregistry/components/Animations/DriftMarquee/TS-TW/DriftMarquee.tsx(64,87): error TS1109: Expression expected.\nregistry/components/Animations/DriftMarquee/TS-TW/DriftMarquee.tsx(66,11): error TS1109: Expression expected.; ESLint failed:\n/home/runner/work/pixel-kit-factory/pixel-kit-factory/registry/components/Animations/DriftMarquee/TS-TW/DriftMarquee.tsx\n  43:297  error  Parsing error: Expression expected\n\n✖ 1 problem (1 error, 0 warnings); Sandbox Vite build failed:\n                                                                                                  ┬  \n      │                                                                                                                                                                                                                                                                                                          ╰── \n  ────╯\n  \u001b[31m\n      at aggregateBindingErrorsIntoJsError (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/rolldown/dist/shared/error-CU4ae_tH.mjs:142:18)\n      at unwrapBindingResult (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/rolldown/dist/shared/error-CU4ae_tH.mjs:110:128)\n      at #build (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/rolldown/dist/shared/rolldown-bwPoLpsE.mjs:120:26)\n      at async buildEnvironment (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/vite/dist/node/chunks/node.js:36185:66)\n      at async Object.build (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/vite/dist/node/chunks/node.js:36647:19)\n      at async Object.buildApp (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/vite/dist/node/chunks/node.js:36644:153)\n      at async CAC.<anonymous> (file:///home/runner/work/pixel-kit-factory/pixel-kit-factory/node_modules/vite/dist/node/cli.js:1045:3) {\n    errors: [Getter/Setter]\n  }\u001b[39m",
+      "processedAt": "2026-12-27T14:53:48.521Z"
+    },
+    {
+      "slug": "rim-beam",
+      "name": "RimBeam",
+      "type": "component",
+      "category": "Animations",
+      "tags": [
+        "Animations",
+        "Liquid Glass",
+        "Motion",
+        "Border Beam"
+      ],
+      "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/border-beam.tsx",
+      "repo": "magicuidesign/magicui",
+      "path": "apps/www/registry/magicui/border-beam.tsx",
+      "status": "pr-opened",
+      "processedAt": "2026-12-27T14:54:43.092Z"
     }
   ]
 }
