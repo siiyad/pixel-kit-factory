@@ -1,0 +1,20 @@
+{
+  "slug": "aurora-caustics",
+  "name": "Aurora Caustics",
+  "type": "component",
+  "category": "Backgrounds",
+  "tags": [
+    "ogl",
+    "webgl2",
+    "glsl",
+    "caustics",
+    "shader",
+    "background"
+  ],
+  "sourceUrl": null,
+  "repo": null,
+  "path": null,
+  "status": "approved",
+  "reason": "Offline 2-pass smoke verified (Pass 1 + Pass 2 + WebP previews; Step 3 Vision requires GEMINI_API_KEY).",
+  "processedAt": "2026-12-27T12:48:06.734Z"
+}

@@ -8,7 +8,6 @@ import {
   SiteSectionPayloadSchema,
   TemplateMetaSchema,
   XrayManifestSchema,
-  appendProcessedSource,
   canonicalizeUrl,
   checkDuplicate,
   computeDirectoryKB,
@@ -28,6 +27,7 @@ import {
   verifyRepoLicense,
   writeFileAtomic,
   writeJsonAtomic,
+  writeSourceMarker,
   type AllowedLicense,
   type RegistryComponentEntry,
   type RuntimeConfig,
@@ -475,9 +475,8 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
       slug: fixture.slug,
       sourceFiles: [step2.screenshots.desktop, step2.screenshots.mobile],
     });
-    runSyncSandbox(job.repoRoot);
 
-    appendProcessedSource(job.repoRoot, {
+    writeSourceMarker(job.repoRoot, {
       slug: fixture.slug,
       name: fixture.displayName,
       type: 'template',
@@ -485,10 +484,12 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
       sourceUrl: null,
       repo: null,
       path: null,
+      license: 'MIT',
       status: 'approved',
       reason: 'Offline smoke verified (Steps 1 & 2 passed; Step 3 requires GEMINI_API_KEY).',
       processedAt: new Date().toISOString(),
     });
+    runSyncSandbox(job.repoRoot);
 
     logger.info('Offline smoke template verified cleanly.', {
       slug: fixture.slug,
@@ -554,7 +555,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
     }
     const lic = await verifyRepoLicense(job.repo, { githubToken: config.githubToken });
     if (!lic.allowed || !lic.license) {
-      appendProcessedSource(job.repoRoot, {
+      writeSourceMarker(job.repoRoot, {
         slug,
         name: slug,
         type: 'template',
@@ -998,7 +999,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
   });
   runSyncSandbox(job.repoRoot);
 
-  appendProcessedSource(job.repoRoot, {
+  const sourceMarkerPath = writeSourceMarker(job.repoRoot, {
     slug,
     name: plan.displayName,
     type: 'template',
@@ -1006,6 +1007,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
     sourceUrl,
     repo: job.repo ?? null,
     path: null,
+    license: verifiedLicense,
     status: 'pr-opened',
     processedAt: new Date().toISOString(),
   });
@@ -1020,9 +1022,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
     stagePaths: [
       `registry/templates/${slug}`,
       `registry/previews/${slug}`,
-      'registry/index.json',
-      'registry/processed-sources.json',
-      'sandbox/src/generated/registry.ts',
+      sourceMarkerPath,
     ],
     summary: plan.description,
     meta: {
@@ -1107,7 +1107,7 @@ function discardTemplate(
   },
 ): SiteBotOutcome {
   logger.warn(`DISCARDING template "${slug}": ${reason}`);
-  appendProcessedSource(job.repoRoot, {
+  writeSourceMarker(job.repoRoot, {
     slug,
     name: displayName,
     type: 'template',
@@ -1115,6 +1115,7 @@ function discardTemplate(
     sourceUrl,
     repo: job.repo ?? null,
     path: null,
+    license: meta?.license,
     status: 'discarded-quality',
     reason,
     processedAt: new Date().toISOString(),

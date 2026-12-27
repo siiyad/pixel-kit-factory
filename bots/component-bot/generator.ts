@@ -7,7 +7,6 @@ import {
   ComponentPass2PayloadSchema,
   LlmRouter,
   VISION_PASS_THRESHOLD,
-  appendProcessedSource,
   canonicalizeUrl,
   checkDuplicate,
   computeDirectoryKB,
@@ -29,6 +28,7 @@ import {
   verifyRepoLicense,
   writeFileAtomic,
   writeJsonAtomic,
+  writeSourceMarker,
   type AllowedLicense,
   type ComponentCategory,
   type ComponentPass1Payload,
@@ -400,8 +400,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       slug: fixture.slug,
       sourceFiles: [shots.t100, shots.t900, shots.hover],
     });
-    runSyncSandbox(job.repoRoot);
-    appendProcessedSource(job.repoRoot, {
+    writeSourceMarker(job.repoRoot, {
       slug: fixture.slug,
       name: fixture.meta.displayName,
       type: 'component',
@@ -410,10 +409,12 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       sourceUrl: null,
       repo: null,
       path: null,
+      license: 'MIT',
       status: 'approved',
       reason: 'Offline 2-pass smoke verified (Pass 1 + Pass 2 + WebP previews; Step 3 Vision requires GEMINI_API_KEY).',
       processedAt: new Date().toISOString(),
     });
+    runSyncSandbox(job.repoRoot);
 
     logger.info('Offline 2-pass smoke component verified cleanly.', {
       slug: fixture.slug,
@@ -511,7 +512,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     }
     const licenseRes = await verifyRepoLicense(job.repo, { githubToken: config.githubToken });
     if (!licenseRes.allowed || !licenseRes.license) {
-      appendProcessedSource(job.repoRoot, {
+      writeSourceMarker(job.repoRoot, {
         slug: candidateSlug,
         name: candidateName,
         type: 'component',
@@ -818,7 +819,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
   });
   runSyncSandbox(job.repoRoot);
 
-  appendProcessedSource(job.repoRoot, {
+  const sourceMarkerPath = writeSourceMarker(job.repoRoot, {
     slug,
     name: verifiedCore.displayName,
     type: 'component',
@@ -827,6 +828,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     sourceUrl,
     repo: job.repo ?? null,
     path: job.filePath ?? null,
+    license: verifiedLicense,
     status: 'pr-opened',
     processedAt: new Date().toISOString(),
   });
@@ -841,9 +843,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     stagePaths: [
       `registry/components/${job.category}/${pascalName}`,
       `registry/previews/${slug}`,
-      'registry/index.json',
-      'registry/processed-sources.json',
-      'sandbox/src/generated/registry.ts',
+      sourceMarkerPath,
     ],
     summary: verifiedCore.description,
     meta: {
@@ -923,7 +923,7 @@ function discardCandidate(
   },
 ): ComponentBotOutcome {
   logger.warn(`DISCARDING component "${slug}": ${reason}`);
-  appendProcessedSource(job.repoRoot, {
+  writeSourceMarker(job.repoRoot, {
     slug,
     name: displayName,
     type: 'component',
@@ -932,6 +932,7 @@ function discardCandidate(
     sourceUrl,
     repo: job.repo ?? null,
     path: job.filePath ?? null,
+    license: meta?.license,
     status: 'discarded-quality',
     reason,
     processedAt: new Date().toISOString(),

@@ -150,6 +150,7 @@ export const ProcessedSourceEntrySchema = z.object({
   sourceUrl: z.string().nullable().default(null),
   repo: z.string().nullable().default(null),
   path: z.string().nullable().default(null),
+  license: AllowedLicenseSchema.optional(),
   status: z.enum(['approved', 'pr-opened', 'rejected-license', 'rejected-duplicate', 'discarded-quality']),
   reason: z.string().optional(),
   processedAt: z.string(),

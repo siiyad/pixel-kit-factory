@@ -4,17 +4,49 @@ import path from 'node:path';
 import sharp from 'sharp';
 import {
   PixelKitPrMetaSchema,
-  ProcessedSourcesFileSchema,
+  ProcessedSourceEntrySchema,
   type PixelKitPrMeta,
   type ProcessedSourceEntry,
 } from './schemas.js';
-import { readJsonFile, writeFileAtomic, writeJsonAtomic } from './pipeline-helpers.js';
+import { toKebabSlug, writeFileAtomic, writeJsonAtomic } from './pipeline-helpers.js';
 import { createLogger } from './logger.js';
 
 const logger = createLogger('pr-publisher');
 
 export const MAX_PREVIEW_WIDTH_PX = 1200;
 export const PREVIEW_WEBP_QUALITY = 82;
+
+export const SHARED_GENERATED_PATHS = new Set<string>([
+  'registry/index.json',
+  'registry/processed-sources.json',
+  'sandbox/src/generated/registry.ts',
+]);
+
+function normalizeStagePath(rawPath: string): string {
+  return rawPath.replace(/\\/g, '/').replace(/^\.\//, '').replace(/\/+$/, '');
+}
+
+export function filterIsolatedStagePaths(stagePaths: string[]): string[] {
+  const isolated: string[] = [];
+  const seen = new Set<string>();
+
+  for (const raw of stagePaths) {
+    const normalized = normalizeStagePath(raw);
+    if (!normalized) continue;
+    if (SHARED_GENERATED_PATHS.has(normalized)) {
+      logger.warn(
+        `Excluding shared generated file "${normalized}" from bot PR staging to avoid merge conflicts.`,
+      );
+      continue;
+    }
+    if (!seen.has(normalized)) {
+      seen.add(normalized);
+      isolated.push(normalized);
+    }
+  }
+
+  return isolated;
+}
 
 export async function copyPreviewScreenshots(params: {
   repoRoot: string;
@@ -43,23 +75,23 @@ export async function copyPreviewScreenshots(params: {
   return relativePaths;
 }
 
-export function appendProcessedSource(repoRoot: string, entry: ProcessedSourceEntry): void {
-  const filePath = path.join(repoRoot, 'registry', 'processed-sources.json');
-  const existing = readJsonFile<unknown>(filePath, {
-    schemaVersion: 1,
-    updatedAt: new Date().toISOString(),
-    entries: [],
-  });
-  const parsed = ProcessedSourcesFileSchema.parse(existing);
-  const filtered = parsed.entries.filter(
-    (item) => !(item.slug === entry.slug && item.type === entry.type),
-  );
-  filtered.push(entry);
+export function writeSourceMarker(repoRoot: string, entry: ProcessedSourceEntry): string {
+  const validated = ProcessedSourceEntrySchema.parse(entry);
+  const safeSlug = toKebabSlug(validated.slug);
+  if (!safeSlug) {
+    throw new Error(`Cannot write source marker for empty/invalid slug: "${entry.slug}"`);
+  }
+  const relativePath = `registry/sources/${safeSlug}.json`;
+  const filePath = path.join(repoRoot, 'registry', 'sources', `${safeSlug}.json`);
   writeJsonAtomic(filePath, {
-    schemaVersion: 1,
-    updatedAt: new Date().toISOString(),
-    entries: filtered,
+    ...validated,
+    slug: safeSlug,
   });
+  return relativePath;
+}
+
+export function appendProcessedSource(repoRoot: string, entry: ProcessedSourceEntry): string {
+  return writeSourceMarker(repoRoot, entry);
 }
 
 export function buildPrBody(meta: PixelKitPrMeta, summary: string, githubRepository?: string): string {
@@ -160,12 +192,19 @@ export async function publishDraftPr(options: PublishDraftPrOptions): Promise<Pu
 
   const baseBranch = options.baseBranch ?? 'main';
   const execGit = options.runGitFn ?? runGit;
+  const isolatedStagePaths = filterIsolatedStagePaths(options.stagePaths);
+  if (isolatedStagePaths.length === 0) {
+    throw new Error(
+      'No isolated paths remain to stage for Draft PR after excluding shared generated registry files.',
+    );
+  }
+
   const createBranch = execGit(['checkout', '-B', validated.branch], options.repoRoot);
   if (!createBranch.ok) {
     throw new Error(`git checkout -B ${validated.branch} failed: ${createBranch.output}`);
   }
 
-  const addRes = execGit(['add', ...options.stagePaths], options.repoRoot);
+  const addRes = execGit(['add', ...isolatedStagePaths], options.repoRoot);
   if (!addRes.ok) {
     throw new Error(`git add failed: ${addRes.output}`);
   }

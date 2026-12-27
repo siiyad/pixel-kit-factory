@@ -1,0 +1,89 @@
+name: Sync Registry Index
+
+on:
+  push:
+    branches:
+      - main
+    paths:
+      - 'registry/components/**'
+      - 'registry/templates/**'
+      - 'registry/previews/**'
+      - 'registry/sources/**'
+  workflow_dispatch:
+
+concurrency:
+  group: pixel-kit-sync-index
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  sync-index:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v5
+        with:
+          ref: main
+          fetch-depth: 1
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v5
+        with:
+          node-version: 22
+
+      - name: Rebuild registry index, processed sources, and sandbox registry
+        run: node scripts/sync-sandbox.mjs
+
+      - name: Commit and push updated registry files
+        id: commit
+        run: |
+          set -euo pipefail
+          git config user.name "pixel-kit-factory[bot]"
+          git config user.email "pixel-kit-factory[bot]@users.noreply.github.com"
+
+          git add registry/index.json registry/processed-sources.json sandbox/src/generated/registry.ts
+          if git diff --cached --quiet; then
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "No changes to registry index, processed sources, or sandbox registry."
+            exit 0
+          fi
+
+          git commit -m "chore(registry): rebuild index and sources ledger [skip ci]"
+          changed="true"
+          for attempt in 1 2 3; do
+            if git push origin HEAD:main; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              echo "Failed to push rebuilt registry files after 3 attempts."
+              exit 1
+            fi
+            git fetch origin main
+            git reset --hard origin/main
+            node scripts/sync-sandbox.mjs
+            git add registry/index.json registry/processed-sources.json sandbox/src/generated/registry.ts
+            if git diff --cached --quiet; then
+              changed="false"
+              echo "Remote main already contains up-to-date registry files."
+              break
+            fi
+            git commit -m "chore(registry): rebuild index and sources ledger [skip ci]"
+          done
+
+          echo "changed=${changed}" >> "$GITHUB_OUTPUT"
+
+      - name: Trigger Cloudflare Pages deploy hook (optional)
+        if: steps.commit.outputs.changed == 'true'
+        env:
+          CF_DEPLOY_HOOK_URL: ${{ secrets.CF_DEPLOY_HOOK_URL }}
+        run: |
+          if [ -n "${CF_DEPLOY_HOOK_URL:-}" ]; then
+            curl -fsS -X POST "$CF_DEPLOY_HOOK_URL" > /dev/null
+            echo "Triggered Cloudflare Pages deploy hook."
+          else
+            echo "CF_DEPLOY_HOOK_URL not configured; skipping deploy hook."
+          fi

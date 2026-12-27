@@ -1,5 +1,7 @@
+import fs from 'node:fs';
 import path from 'node:path';
 import {
+  ProcessedSourceEntrySchema,
   ProcessedSourcesFileSchema,
   RegistryIndexSchema,
   type RegistryIndex,
@@ -21,7 +23,7 @@ export interface DuplicateCandidate {
 }
 
 export interface DuplicateCorpusEntry {
-  source: 'local-index' | 'live-registry' | 'open-pr' | 'processed-sources';
+  source: 'local-index' | 'live-registry' | 'open-pr' | 'processed-sources' | 'source-marker';
   slug: string;
   name: string;
   tags: string[];
@@ -265,7 +267,37 @@ export async function loadDuplicateCorpus(
     corpus.push(...indexToCorpusEntries(parsedLocal.data, 'local-index'));
   }
 
-  // 2. Local registry/processed-sources.json
+  // 2. Isolated registry/sources/*.json ledger markers (zero merge-conflict contention)
+  const sourcesDir = path.join(options.repoRoot, 'registry', 'sources');
+  if (fs.existsSync(sourcesDir)) {
+    const markerFiles = fs
+      .readdirSync(sourcesDir)
+      .filter((name) => name.endsWith('.json'))
+      .sort((a, b) => a.localeCompare(b));
+    for (const fileName of markerFiles) {
+      const markerPath = path.join(sourcesDir, fileName);
+      try {
+        const rawMarker = readJsonFile<unknown>(markerPath, null);
+        const parsedMarker = ProcessedSourceEntrySchema.safeParse(rawMarker);
+        if (!parsedMarker.success) {
+          logger.warn(`Skipping invalid source marker "${fileName}".`);
+          continue;
+        }
+        const item = parsedMarker.data;
+        corpus.push({
+          source: 'source-marker',
+          slug: item.slug,
+          name: item.name,
+          tags: item.tags,
+          sourceUrl: item.sourceUrl,
+        });
+      } catch (err) {
+        logger.warn(`Failed to parse source marker "${fileName}"; continuing.`, err);
+      }
+    }
+  }
+
+  // 3. Aggregated registry/processed-sources.json (legacy / rebuilt ledger)
   const processedPath = path.join(options.repoRoot, 'registry', 'processed-sources.json');
   const rawProcessed = readJsonFile<unknown>(processedPath, {
     schemaVersion: 1,
@@ -285,7 +317,7 @@ export async function loadDuplicateCorpus(
     }
   }
 
-  // 3. Optional remote LIVE_REGISTRY_URL
+  // 4. Optional remote LIVE_REGISTRY_URL
   if (options.liveRegistryUrl) {
     try {
       const res = await fetchFn(options.liveRegistryUrl, {
@@ -305,7 +337,7 @@ export async function loadDuplicateCorpus(
     }
   }
 
-  // 4. Open bot/* PRs via GitHub API
+  // 5. Open bot/* PRs via GitHub API
   if (options.githubRepository && options.githubToken) {
     try {
       const url = `https://api.github.com/repos/${options.githubRepository}/pulls?state=open&per_page=100`;

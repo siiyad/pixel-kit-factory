@@ -1,6 +1,21 @@
-import { describe, expect, it, vi } from 'vitest';
-import { publishDraftPr } from '../bots/shared/pr-publisher.js';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  filterIsolatedStagePaths,
+  publishDraftPr,
+  writeSourceMarker,
+} from '../bots/shared/pr-publisher.js';
 import type { PixelKitPrMeta } from '../bots/shared/schemas.js';
+
+const tempDirs: string[] = [];
+
+afterEach(() => {
+  while (tempDirs.length > 0) {
+    fs.rmSync(tempDirs.pop()!, { recursive: true, force: true });
+  }
+});
 
 function makeMeta(overrides: Partial<PixelKitPrMeta> = {}): PixelKitPrMeta {
   return {
@@ -155,5 +170,113 @@ describe('pr-publisher idempotency & actionable errors', () => {
       'Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests',
     );
     errorSpy.mockRestore();
+  });
+
+  it('writes isolated registry/sources/<slug>.json markers without touching processed-sources.json', () => {
+    const repoRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'pk-marker-'));
+    tempDirs.push(repoRoot);
+
+    const relPath = writeSourceMarker(repoRoot, {
+      slug: 'RimBeam',
+      name: 'RimBeam',
+      type: 'component',
+      category: 'Animations',
+      tags: ['motion', 'beam'],
+      sourceUrl: 'https://github.com/magicuidesign/magicui/apps/www/registry/magicui/border-beam.tsx',
+      repo: 'magicuidesign/magicui',
+      path: 'apps/www/registry/magicui/border-beam.tsx',
+      license: 'MIT',
+      status: 'pr-opened',
+      processedAt: '2026-12-27T15:00:00.000Z',
+    });
+
+    expect(relPath).toBe('registry/sources/rim-beam.json');
+    expect(fs.existsSync(path.join(repoRoot, 'registry', 'processed-sources.json'))).toBe(false);
+
+    const saved = JSON.parse(
+      fs.readFileSync(path.join(repoRoot, 'registry', 'sources', 'rim-beam.json'), 'utf8'),
+    ) as Record<string, unknown>;
+    expect(saved.slug).toBe('rim-beam');
+    expect(saved.license).toBe('MIT');
+    expect(saved.repo).toBe('magicuidesign/magicui');
+    expect(saved.sourceUrl).toBe(
+      'https://github.com/magicuidesign/magicui/apps/www/registry/magicui/border-beam.tsx',
+    );
+    expect(saved.processedAt).toBe('2026-12-27T15:00:00.000Z');
+  });
+
+  it('excludes shared generated files from git add even if passed in stagePaths', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    expect(
+      filterIsolatedStagePaths([
+        'registry/components/Animations/DriftMarquee',
+        './registry/index.json',
+        'registry\\processed-sources.json',
+        'sandbox/src/generated/registry.ts',
+        'registry/sources/drift-marquee.json',
+      ]),
+    ).toEqual([
+      'registry/components/Animations/DriftMarquee',
+      'registry/sources/drift-marquee.json',
+    ]);
+
+    const gitCalls: string[][] = [];
+    const runGitMock = vi.fn((args: string[]) => {
+      gitCalls.push(args);
+      return { ok: true, output: '' };
+    });
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response(JSON.stringify([]), { status: 200 }))
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify({
+            number: 12,
+            html_url: 'https://github.com/siiyad/pixel-kit-factory/pull/12',
+          }),
+          { status: 201 },
+        ),
+      );
+
+    await publishDraftPr({
+      repoRoot: 'D:/tmp/repo',
+      meta: makeMeta(),
+      summary: 'Smooth marquee component.',
+      stagePaths: [
+        'registry/components/Animations/DriftMarquee',
+        'registry/previews/drift-marquee',
+        'registry/sources/drift-marquee.json',
+        'registry/index.json',
+        'registry/processed-sources.json',
+        'sandbox/src/generated/registry.ts',
+      ],
+      githubRepository: 'siiyad/pixel-kit-factory',
+      githubToken: 'ghp_test_token_123456',
+      fetchFn: fetchMock,
+      runGitFn: runGitMock,
+    });
+
+    const addCall = gitCalls.find((c) => c[0] === 'add');
+    expect(addCall).toEqual([
+      'add',
+      'registry/components/Animations/DriftMarquee',
+      'registry/previews/drift-marquee',
+      'registry/sources/drift-marquee.json',
+    ]);
+
+    await expect(
+      publishDraftPr({
+        repoRoot: 'D:/tmp/repo',
+        meta: makeMeta(),
+        summary: 'Only shared paths.',
+        stagePaths: ['registry/index.json', 'registry/processed-sources.json'],
+        githubRepository: 'siiyad/pixel-kit-factory',
+        githubToken: 'ghp_test_token_123456',
+        fetchFn: fetchMock,
+        runGitFn: runGitMock,
+      }),
+    ).rejects.toThrow('No isolated paths remain');
+
+    warnSpy.mockRestore();
   });
 });

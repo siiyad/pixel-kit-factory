@@ -9,7 +9,9 @@ const registryDir = path.join(repoRoot, 'registry');
 const componentsRoot = path.join(registryDir, 'components');
 const templatesRoot = path.join(registryDir, 'templates');
 const previewsRoot = path.join(registryDir, 'previews');
+const sourcesRoot = path.join(registryDir, 'sources');
 const indexPath = path.join(registryDir, 'index.json');
+const processedSourcesPath = path.join(registryDir, 'processed-sources.json');
 const generatedPath = path.join(repoRoot, 'sandbox', 'src', 'generated', 'registry.ts');
 
 const ALLOWED_CATEGORIES = ['Backgrounds', 'Text', 'Animations', 'Components', 'Micro'];
@@ -249,24 +251,148 @@ ${templateLines.join('\n')}
 `;
 }
 
+function readJsonIfExists(filePath, fallback) {
+  if (!fs.existsSync(filePath)) return fallback;
+  return JSON.parse(fs.readFileSync(filePath, 'utf8'));
+}
+
+function writeTextIfChanged(filePath, content) {
+  if (fs.existsSync(filePath)) {
+    const existing = fs.readFileSync(filePath, 'utf8').replace(/\r\n/g, '\n');
+    if (existing === content.replace(/\r\n/g, '\n')) {
+      return false;
+    }
+  }
+  fs.mkdirSync(path.dirname(filePath), { recursive: true });
+  fs.writeFileSync(filePath, content, 'utf8');
+  return true;
+}
+
+function isValidSourceEntry(entry) {
+  return (
+    entry &&
+    typeof entry === 'object' &&
+    typeof entry.slug === 'string' &&
+    entry.slug.length > 0 &&
+    typeof entry.name === 'string' &&
+    entry.name.length > 0 &&
+    (entry.type === 'component' || entry.type === 'template') &&
+    typeof entry.status === 'string' &&
+    typeof entry.processedAt === 'string'
+  );
+}
+
+function scanProcessedSources() {
+  const existingFile = readJsonIfExists(processedSourcesPath, {
+    schemaVersion: 1,
+    updatedAt: new Date(0).toISOString(),
+    entries: [],
+  });
+  const existingEntries = Array.isArray(existingFile.entries) ? existingFile.entries : [];
+  const byKey = new Map();
+
+  for (const entry of existingEntries) {
+    if (isValidSourceEntry(entry)) {
+      byKey.set(`${entry.type}:${entry.slug}`, entry);
+    }
+  }
+
+  let markerCount = 0;
+  if (fs.existsSync(sourcesRoot)) {
+    const files = fs
+      .readdirSync(sourcesRoot)
+      .filter((name) => name.endsWith('.json'))
+      .sort((a, b) => a.localeCompare(b));
+    for (const fileName of files) {
+      const fullPath = path.join(sourcesRoot, fileName);
+      try {
+        const parsed = readJson(fullPath);
+        if (!isValidSourceEntry(parsed)) {
+          console.warn(`[sync-sandbox] Skipping invalid source marker: registry/sources/${fileName}`);
+          continue;
+        }
+        byKey.set(`${parsed.type}:${parsed.slug}`, parsed);
+        markerCount += 1;
+      } catch (err) {
+        console.warn(
+          `[sync-sandbox] Failed to parse source marker registry/sources/${fileName}: ${err.message}`,
+        );
+      }
+    }
+  }
+
+  const entries = Array.from(byKey.values()).sort((a, b) => {
+    const timeCmp = String(a.processedAt).localeCompare(String(b.processedAt));
+    if (timeCmp !== 0) return timeCmp;
+    const slugCmp = String(a.slug).localeCompare(String(b.slug));
+    if (slugCmp !== 0) return slugCmp;
+    return String(a.type).localeCompare(String(b.type));
+  });
+
+  return { existingFile, existingEntries, entries, markerCount };
+}
+
 function main() {
   const components = scanComponents();
   const templates = scanTemplates();
+  const nextComponents = components.map(({ importSpecifier: _i, ...rest }) => rest);
+  const nextTemplates = templates.map(({ importSpecifier: _i, ...rest }) => rest);
+
+  const existingIndex = readJsonIfExists(indexPath, null);
+  const indexContentChanged =
+    !existingIndex ||
+    JSON.stringify({
+      components: existingIndex.components ?? [],
+      templates: existingIndex.templates ?? [],
+    }) !== JSON.stringify({ components: nextComponents, templates: nextTemplates });
 
   const indexData = {
     schemaVersion: 1,
-    updatedAt: new Date().toISOString(),
-    components: components.map(({ importSpecifier: _i, ...rest }) => rest),
-    templates: templates.map(({ importSpecifier: _i, ...rest }) => rest),
+    updatedAt: indexContentChanged
+      ? new Date().toISOString()
+      : existingIndex.updatedAt || new Date(0).toISOString(),
+    components: nextComponents,
+    templates: nextTemplates,
   };
 
-  fs.mkdirSync(path.dirname(indexPath), { recursive: true });
-  fs.mkdirSync(path.dirname(generatedPath), { recursive: true });
-  fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2) + '\n', 'utf8');
-  fs.writeFileSync(generatedPath, generateRegistryModule(components, templates), 'utf8');
+  let indexWritten = false;
+  if (indexContentChanged) {
+    fs.mkdirSync(path.dirname(indexPath), { recursive: true });
+    fs.writeFileSync(indexPath, JSON.stringify(indexData, null, 2) + '\n', 'utf8');
+    indexWritten = true;
+  }
+
+  const { existingFile, existingEntries, entries, markerCount } = scanProcessedSources();
+  const sourcesChanged =
+    !fs.existsSync(processedSourcesPath) ||
+    JSON.stringify(existingEntries) !== JSON.stringify(entries);
+
+  let sourcesWritten = false;
+  if (sourcesChanged) {
+    const maxProcessedAt = entries.reduce(
+      (max, item) => (item.processedAt > max ? item.processedAt : max),
+      new Date(0).toISOString(),
+    );
+    const processedData = {
+      schemaVersion: 1,
+      updatedAt: maxProcessedAt || existingFile.updatedAt || new Date(0).toISOString(),
+      entries,
+    };
+    fs.mkdirSync(path.dirname(processedSourcesPath), { recursive: true });
+    fs.writeFileSync(processedSourcesPath, JSON.stringify(processedData, null, 2) + '\n', 'utf8');
+    sourcesWritten = true;
+  }
+
+  const registryTsWritten = writeTextIfChanged(
+    generatedPath,
+    generateRegistryModule(components, templates),
+  );
 
   console.log(
-    `[sync-sandbox] Synced ${components.length} component(s) and ${templates.length} template(s) -> ${toPosix(path.relative(repoRoot, indexPath))}`,
+    `[sync-sandbox] Synced ${components.length} component(s), ${templates.length} template(s), ` +
+      `${entries.length} source ledger entry/entries (${markerCount} marker file(s)) -> ` +
+      `${toPosix(path.relative(repoRoot, indexPath))} ` +
+      `(wrote: index=${indexWritten}, sources=${sourcesWritten}, sandbox=${registryTsWritten})`,
   );
 }
 
