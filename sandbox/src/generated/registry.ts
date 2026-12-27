@@ -50,6 +50,17 @@ export const SANDBOX_COMPONENTS: SandboxComponentEntry[] = [
     propsSchema: [{"name":"speed","label":"Flow Speed","type":"number","defaultValue":1,"min":0.2,"max":3,"step":0.1},{"name":"intensity","label":"Caustic Intensity","type":"number","defaultValue":1.2,"min":0.4,"max":2,"step":0.1},{"name":"warp","label":"Domain Warp","type":"number","defaultValue":1.9,"min":0.8,"max":3.5,"step":0.1},{"name":"primaryColor","label":"Primary Accent","type":"color","defaultValue":"#3B82F6"},{"name":"secondaryColor","label":"Secondary Tone","type":"color","defaultValue":"#0D9488"},{"name":"interactive","label":"Pointer Lensing","type":"boolean","defaultValue":true}],
     loadDemo: () => import("@registry/components/Backgrounds/AuroraCaustics/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
   },
+  {
+    slug: "glass-button",
+    displayName: "GlassButton",
+    category: "Micro",
+    description: "An interactive macOS Liquid Glass flagship button featuring real-time pointer tracking, organic continuous caustics, specular optical rim highlights, and high-performance GPU spring physics.",
+    license: "MIT",
+    dependencies: ["motion"],
+    bundleKB: 4.88,
+    propsSchema: [{"name":"shimmerColor","label":"Shimmer Color","type":"string","defaultValue":"rgba(255, 255, 255, 0.4)"},{"name":"shimmerDuration","label":"Animation Speed","type":"string","defaultValue":"3s"},{"name":"borderRadius","label":"Border Radius","type":"string","defaultValue":"24px"},{"name":"background","label":"Surface Background","type":"string","defaultValue":"rgba(13, 19, 36, 0.72)"}],
+    loadDemo: () => import("@registry/components/Micro/GlassButton/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
+  },
 ];
 
 export const SANDBOX_TEMPLATES: SandboxTemplateEntry[] = [

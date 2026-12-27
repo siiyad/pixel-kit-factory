@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T12:49:58.566Z",
+  "updatedAt": "2026-12-27T15:40:58.593Z",
   "components": [
     {
       "slug": "aurora-caustics",
@@ -83,6 +83,72 @@
         "registry/previews/aurora-caustics/t900.webp"
       ],
       "entryPath": "registry/components/Backgrounds/AuroraCaustics/demo.tsx"
+    },
+    {
+      "slug": "glass-button",
+      "folderName": "GlassButton",
+      "displayName": "GlassButton",
+      "category": "Micro",
+      "description": "An interactive macOS Liquid Glass flagship button featuring real-time pointer tracking, organic continuous caustics, specular optical rim highlights, and high-performance GPU spring physics.",
+      "tags": [
+        "Micro",
+        "Glassmorphism",
+        "Button",
+        "Motion",
+        "Interactive"
+      ],
+      "dependencies": [
+        "motion"
+      ],
+      "license": "MIT",
+      "attribution": {
+        "repo": "magicuidesign/magicui",
+        "path": "apps/www/registry/magicui/shimmer-button.tsx",
+        "license": "MIT",
+        "licenseUrl": "https://github.com/magicuidesign/magicui/blob/main/LICENSE.md",
+        "notice": "Copyright (c) Magic UI"
+      },
+      "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/shimmer-button.tsx",
+      "bundleKB": 4.88,
+      "variants": [
+        "TS-TW",
+        "JS-TW",
+        "TS-CSS",
+        "JS-CSS"
+      ],
+      "hasPrompt": true,
+      "propsSchema": [
+        {
+          "name": "shimmerColor",
+          "label": "Shimmer Color",
+          "type": "string",
+          "defaultValue": "rgba(255, 255, 255, 0.4)"
+        },
+        {
+          "name": "shimmerDuration",
+          "label": "Animation Speed",
+          "type": "string",
+          "defaultValue": "3s"
+        },
+        {
+          "name": "borderRadius",
+          "label": "Border Radius",
+          "type": "string",
+          "defaultValue": "24px"
+        },
+        {
+          "name": "background",
+          "label": "Surface Background",
+          "type": "string",
+          "defaultValue": "rgba(13, 19, 36, 0.72)"
+        }
+      ],
+      "previews": [
+        "registry/previews/glass-button/hover.webp",
+        "registry/previews/glass-button/t100.webp",
+        "registry/previews/glass-button/t900.webp"
+      ],
+      "entryPath": "registry/components/Micro/GlassButton/demo.tsx"
     }
   ],
   "templates": [
