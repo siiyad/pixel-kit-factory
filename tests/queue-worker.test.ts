@@ -107,4 +107,58 @@ describe('local-worker & scout queue reliability', () => {
     expect(String(warnSpy.mock.calls[0]?.[0] ?? '')).toContain('queue:ready');
     warnSpy.mockRestore();
   });
+
+  it('warns explicitly when queue:ready is empty but unlabeled [queue:component]/[queue:site] issues are open', async () => {
+    const warnSpy = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      // 1. Primary query: labels=queue:ready returns empty
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify([]), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      )
+      // 2. Diagnostic query: open issues without labels
+      .mockResolvedValueOnce(
+        new Response(
+          JSON.stringify([
+            {
+              number: 1,
+              title: '[queue:component] DriftMarquee (Animations)',
+              body: '',
+              html_url: 'https://github.com/siiyad/pixel-kit-factory/issues/1',
+              labels: [],
+            },
+            {
+              number: 2,
+              title: '[queue:site] halcyon-acoustics',
+              body: '',
+              html_url: 'https://github.com/siiyad/pixel-kit-factory/issues/2',
+              labels: [],
+            },
+            {
+              number: 3,
+              title: 'Unrelated bug report',
+              body: '',
+              html_url: 'https://github.com/siiyad/pixel-kit-factory/issues/3',
+              labels: [],
+            },
+          ]),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      );
+
+    const res = await fetchOldestReadyIssue('siiyad/pixel-kit-factory', 'ghp_test', fetchMock);
+    expect(res).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+    expect(warnSpy).toHaveBeenCalledTimes(1);
+    const msg = String(warnSpy.mock.calls[0]?.[0] ?? '');
+    expect(msg).toContain('#1');
+    expect(msg).toContain('#2');
+    expect(msg).not.toContain('#3');
+    expect(msg).toContain('Issues: Read and write');
+    expect(msg).toContain('queue:ready');
+    warnSpy.mockRestore();
+  });
 });

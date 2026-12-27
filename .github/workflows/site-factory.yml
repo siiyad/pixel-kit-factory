@@ -41,7 +41,7 @@ jobs:
       TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
       TOKENROUTER_MODEL: ${{ vars.TOKENROUTER_MODEL || 'openai/gpt-oss-120b' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GEMINI_TEXT_PRIMARY: ${{ vars.GEMINI_TEXT_PRIMARY || 'gemini-3-flash-preview' }}
+      GEMINI_TEXT_PRIMARY: ${{ vars.GEMINI_TEXT_PRIMARY || 'gemini-3.5-flash-lite' }}
       GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite' }}
       GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite' }}
       GEMINI_VISION_PRIMARY: ${{ vars.GEMINI_VISION_PRIMARY || 'gemini-3.5-flash-lite' }}
@@ -54,12 +54,12 @@ jobs:
 
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           fetch-depth: 0
 
       - name: Setup Node.js 22
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v5
         with:
           node-version: 22
           cache: npm
@@ -94,7 +94,7 @@ jobs:
 
       - name: Upload Playwright screenshots & starter archive
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: site-playwright-previews-${{ github.run_id }}
           if-no-files-found: ignore

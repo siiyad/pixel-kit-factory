@@ -3,8 +3,10 @@ import { z } from 'zod';
 import {
   LlmBudgetExceededError,
   LlmRouter,
+  PREVIEW_MODEL_MAX_TIMEOUT_MS,
   parseGroqRetryWaitSeconds,
 } from '../bots/shared/llm-router.js';
+import { loadRuntimeConfig } from '../bots/shared/env.js';
 import { TokenBucketRateLimiter } from '../bots/shared/rate-limiter.js';
 import { redactSecrets } from '../bots/shared/logger.js';
 import { ComponentPass1PayloadSchema } from '../bots/shared/schemas.js';
@@ -514,5 +516,26 @@ describe('llm-router', () => {
     const res = await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
     expect(res.provider).toBe('nvidia-fallback');
     expect(res.text).toBe('fallback after timeout');
+  });
+
+  it('defaults GEMINI_TEXT_PRIMARY to gemini-3.5-flash-lite and caps preview timeouts at 25s', async () => {
+    const cfg = loadRuntimeConfig({ GEMINI_TEXT_PRIMARY: '' });
+    expect(cfg.geminiTextPrimary).toBe('gemini-3.5-flash-lite');
+    expect(PREVIEW_MODEL_MAX_TIMEOUT_MS).toBe(25_000);
+
+    const geminiMock = {
+      models: {
+        generateContent: vi.fn().mockResolvedValue({ text: 'fast lite response' }),
+      },
+    };
+    const router = new LlmRouter({
+      config: makeConfig({ geminiTextPrimary: undefined }),
+      ...routerBase(),
+      geminiClient: geminiMock as never,
+    });
+    const res = await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
+    expect(res.provider).toBe('gemini-text-primary');
+    expect(res.model).toBe('gemini-3.5-flash-lite');
+    expect(geminiMock.models.generateContent.mock.calls[0]?.[0]?.model).toBe('gemini-3.5-flash-lite');
   });
 });

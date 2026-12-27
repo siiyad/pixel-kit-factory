@@ -127,6 +127,7 @@ export interface PublishDraftPrOptions {
   baseBranch?: string;
   noPush?: boolean;
   fetchFn?: typeof fetch;
+  runGitFn?: (args: string[], cwd: string) => { ok: boolean; output: string };
 }
 
 export interface PublishDraftPrResult {
@@ -135,6 +136,7 @@ export interface PublishDraftPrResult {
   branch: string;
   prUrl?: string;
   draftFilePath?: string;
+  updated?: boolean;
 }
 
 export async function publishDraftPr(options: PublishDraftPrOptions): Promise<PublishDraftPrResult> {
@@ -157,71 +159,127 @@ export async function publishDraftPr(options: PublishDraftPrOptions): Promise<Pu
   }
 
   const baseBranch = options.baseBranch ?? 'main';
-  const createBranch = runGit(['checkout', '-B', validated.branch], options.repoRoot);
+  const execGit = options.runGitFn ?? runGit;
+  const createBranch = execGit(['checkout', '-B', validated.branch], options.repoRoot);
   if (!createBranch.ok) {
     throw new Error(`git checkout -B ${validated.branch} failed: ${createBranch.output}`);
   }
 
-  const addRes = runGit(['add', ...options.stagePaths], options.repoRoot);
+  const addRes = execGit(['add', ...options.stagePaths], options.repoRoot);
   if (!addRes.ok) {
     throw new Error(`git add failed: ${addRes.output}`);
   }
 
-  const commitRes = runGit(['commit', '-m', title], options.repoRoot);
+  const commitRes = execGit(['commit', '-m', title], options.repoRoot);
   if (!commitRes.ok) {
     throw new Error(`git commit failed: ${commitRes.output}`);
   }
 
-  const pushRes = runGit(['push', '--force-with-lease', '-u', 'origin', validated.branch], options.repoRoot);
+  // Fetch existing remote bot branch ref (if any) so --force-with-lease updates cleanly
+  execGit(['fetch', 'origin', `${validated.branch}:refs/remotes/origin/${validated.branch}`], options.repoRoot);
+  let pushRes = execGit(['push', '--force-with-lease', '-u', 'origin', validated.branch], options.repoRoot);
+  if (!pushRes.ok && validated.branch.startsWith('bot/')) {
+    logger.warn(
+      `git push --force-with-lease failed for bot branch "${validated.branch}"; retrying with --force.`,
+    );
+    pushRes = execGit(['push', '--force', '-u', 'origin', validated.branch], options.repoRoot);
+  }
   if (!pushRes.ok) {
     throw new Error(`git push failed: ${pushRes.output}`);
   }
 
   const fetchFn = options.fetchFn ?? fetch;
-  const prResponse = await fetchFn(`https://api.github.com/repos/${options.githubRepository}/pulls`, {
-    method: 'POST',
-    headers: {
-      Accept: 'application/vnd.github+json',
-      Authorization: `Bearer ${options.githubToken}`,
-      'Content-Type': 'application/json',
-      'User-Agent': 'pixel-kit-factory/1.0',
-    },
-    body: JSON.stringify({
-      title,
-      head: validated.branch,
-      base: baseBranch,
-      body,
-      draft: true,
-    }),
-  });
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${options.githubToken}`,
+    'Content-Type': 'application/json',
+    'User-Agent': 'pixel-kit-factory/1.0',
+  };
+  const owner = options.githubRepository.split('/')[0];
+  const headFilter = `${owner}:${validated.branch}`;
 
-  if (!prResponse.ok) {
-    const errBody = (await prResponse.text()).slice(0, 500);
-    throw new Error(`GitHub Draft PR creation failed (HTTP ${prResponse.status}): ${errBody}`);
+  let prData: { html_url?: string; number?: number } | null = null;
+  let updatedExisting = false;
+
+  // Idempotency: update existing open PR for this bot branch instead of failing with HTTP 422
+  const existingRes = await fetchFn(
+    `https://api.github.com/repos/${options.githubRepository}/pulls?state=open&head=${encodeURIComponent(headFilter)}`,
+    { method: 'GET', headers },
+  );
+  if (existingRes.ok) {
+    const existingPrs = (await existingRes.json()) as Array<{ html_url?: string; number?: number }>;
+    const existing = existingPrs[0];
+    if (existing?.number) {
+      const patchRes = await fetchFn(
+        `https://api.github.com/repos/${options.githubRepository}/pulls/${existing.number}`,
+        {
+          method: 'PATCH',
+          headers,
+          body: JSON.stringify({ title, body }),
+        },
+      );
+      if (!patchRes.ok) {
+        const errBody = (await patchRes.text()).slice(0, 500);
+        throw new Error(`GitHub Draft PR update failed (HTTP ${patchRes.status}): ${errBody}`);
+      }
+      prData = (await patchRes.json()) as { html_url?: string; number?: number };
+      updatedExisting = true;
+    }
+  } else {
+    logger.warn(
+      `Could not check existing open PRs for "${headFilter}" (HTTP ${existingRes.status}); proceeding to POST /pulls.`,
+    );
   }
 
-  const prData = (await prResponse.json()) as { html_url?: string; number?: number };
+  if (!prData) {
+    const prResponse = await fetchFn(`https://api.github.com/repos/${options.githubRepository}/pulls`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({
+        title,
+        head: validated.branch,
+        base: baseBranch,
+        body,
+        draft: true,
+      }),
+    });
+
+    if (!prResponse.ok) {
+      const errBody = (await prResponse.text()).slice(0, 500);
+      if (
+        prResponse.status === 403 &&
+        /GitHub Actions is not permitted to create or approve pull requests/i.test(errBody)
+      ) {
+        const actionableMsg =
+          `GitHub Draft PR creation failed (HTTP 403): ${errBody}\n` +
+          `Action required: enable Settings -> Actions -> General -> Workflow permissions -> Allow GitHub Actions to create and approve pull requests.`;
+        logger.error(actionableMsg);
+        throw new Error(actionableMsg);
+      }
+      throw new Error(`GitHub Draft PR creation failed (HTTP ${prResponse.status}): ${errBody}`);
+    }
+
+    prData = (await prResponse.json()) as { html_url?: string; number?: number };
+  }
 
   if (options.labels && options.labels.length > 0 && prData.number) {
     await fetchFn(`https://api.github.com/repos/${options.githubRepository}/issues/${prData.number}/labels`, {
       method: 'POST',
-      headers: {
-        Accept: 'application/vnd.github+json',
-        Authorization: `Bearer ${options.githubToken}`,
-        'Content-Type': 'application/json',
-        'User-Agent': 'pixel-kit-factory/1.0',
-      },
+      headers,
       body: JSON.stringify({ labels: options.labels }),
     }).catch((err) => {
       logger.warn(`Failed to apply PR labels (${options.labels?.join(', ')}):`, err);
     });
   }
 
-  logger.info(`Opened Draft PR: ${prData.html_url ?? validated.branch}`);
+  logger.info(
+    `${updatedExisting ? 'Updated existing Draft PR' : 'Opened Draft PR'}: ${prData.html_url ?? validated.branch}`,
+  );
   return {
     published: true,
     mode: 'github-draft-pr',
     branch: validated.branch,
     prUrl: prData.html_url,
+    updated: updatedExisting,
   };
 }

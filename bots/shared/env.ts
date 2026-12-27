@@ -122,7 +122,7 @@ export function loadRuntimeConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): R
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL?.trim().replace(/\/+$/, '') || (deepseekApiKey ? 'https://api.deepseek.com/v1' : undefined),
     deepseekModel: env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
     geminiApiKey,
-    geminiTextPrimary: env.GEMINI_TEXT_PRIMARY?.trim() || 'gemini-3-flash-preview',
+    geminiTextPrimary: env.GEMINI_TEXT_PRIMARY?.trim() || 'gemini-3.5-flash-lite',
     geminiTextModel: env.GEMINI_TEXT_MODEL?.trim() || 'gemini-3.5-flash-lite',
     geminiVisionModel: env.GEMINI_VISION_MODEL?.trim() || 'gemini-3.5-flash-lite',
     geminiVisionPrimary:

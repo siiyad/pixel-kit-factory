@@ -101,6 +101,7 @@ async function withHardTimeout<T>(
 }
 
 export const NVIDIA_MAX_TIMEOUT_MS = 45_000;
+export const PREVIEW_MODEL_MAX_TIMEOUT_MS = 25_000;
 export const GROQ_MAX_RETRY_WAIT_SECONDS = 30;
 export const GROQ_MAX_429_RETRIES = 2;
 export const GROQ_RETRY_PADDING_SECONDS = 1.5;
@@ -487,10 +488,13 @@ export class LlmRouter {
   }
 
   private async callGeminiText(model: string, request: TextGenerationRequest): Promise<string> {
+    const effectiveTimeoutMs = /preview/i.test(model)
+      ? Math.min(this.timeoutMs, PREVIEW_MODEL_MAX_TIMEOUT_MS)
+      : this.timeoutMs;
     return this.callGeminiWithBackoff({
       model,
       labelPrefix: 'gemini-text',
-      timeoutMs: this.timeoutMs,
+      timeoutMs: effectiveTimeoutMs,
       parts: [{ text: `${request.systemPrompt}\n\n${request.userPrompt}` }],
       temperature: request.temperature ?? 0.3,
       maxOutputTokens: Math.max(request.maxTokens ?? 8192, 16384),
@@ -520,7 +524,7 @@ export class LlmRouter {
       return true;
     };
 
-    const geminiPrimary = this.config.geminiTextPrimary?.trim() || 'gemini-3-flash-preview';
+    const geminiPrimary = this.config.geminiTextPrimary?.trim() || 'gemini-3.5-flash-lite';
     const geminiFallback = this.config.geminiTextModel?.trim() || 'gemini-3.5-flash-lite';
 
     // Tier 1: Gemini Primary Text -> Fallback Text (fast, high-quality, GEMINI_USE_VERTEX=false)

@@ -61,6 +61,28 @@ export async function fetchOldestReadyIssue(
       return { issue, payload };
     }
   }
+
+  // Fallback diagnostic: alert loudly if open [queue:component]/[queue:site] issues lack labels
+  try {
+    const openUrl = `https://api.github.com/repos/${repo}/issues?state=open&sort=created&direction=asc&per_page=20`;
+    const openIssues = await ghRequest<GitHubIssue[]>({ url: openUrl, token, fetchFn });
+    const unlabeledQueued = openIssues.filter(
+      (issue) =>
+        !issue.pull_request &&
+        (issue.labels?.length ?? 0) === 0 &&
+        /\[queue:(?:component|site)\]/i.test(issue.title),
+    );
+    if (unlabeledQueued.length > 0) {
+      const nums = unlabeledQueued.map((i) => `#${i.number}`).join(', ');
+      logger.warn(
+        `Found ${unlabeledQueued.length} open unlabeled queue issue(s) (${nums}) matching [queue:component]/[queue:site]. ` +
+          `Your PAT likely needs "Issues: Read and write" permission, or manually add the "queue:ready" label to ${nums}.`,
+      );
+    }
+  } catch (err) {
+    logger.warn('Failed to check for unlabeled open queue issues:', err);
+  }
+
   return null;
 }
 
