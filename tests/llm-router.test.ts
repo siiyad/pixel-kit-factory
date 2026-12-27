@@ -10,12 +10,15 @@ function makeConfig(overrides: Partial<RuntimeConfig> = {}): RuntimeConfig {
     nvidiaBaseUrl: 'https://integrate.api.nvidia.com/v1',
     nvidiaPrimaryModel: 'nvidia/nemotron-3-ultra-550b-a55b',
     nvidiaFallbackModel: 'qwen/qwen3-coder-480b-a35b-instruct',
+    nvidiaVisionModel: 'meta/llama-3.2-90b-vision-instruct',
     tokenRouterBaseUrl: 'https://tokenrouter.example/v1',
     tokenRouterApiKey: 'sk-tokenrouter-test-1234567890',
     tokenRouterModel: 'deepseek-chat',
     geminiApiKey: 'AIzaSyTestKey12345678901234567890',
     geminiTextModel: 'gemini-3.8-flash',
     geminiVisionModel: 'gemini-3.8-flash',
+    geminiVisionPrimary: 'gemini-3.8-flash',
+    geminiVisionFallback: undefined,
     nvidiaRpmLimit: 12,
     maxLlmCallsPerRun: 10,
     maxRetriesPerItem: 2,
@@ -135,5 +138,49 @@ describe('llm-router', () => {
     expect(cleaned).not.toContain('AIzaSy123456');
     expect(cleaned).not.toContain('ghp_123456');
     expect(cleaned).toContain('[REDACTED]');
+  });
+
+  it('backs off (5s -> 15s -> 30s) on Gemini Vision 503 and fails over to NVIDIA NIM Vision', async () => {
+    const sleeps: number[] = [];
+    const overloadedErr = Object.assign(new Error('503 Service Unavailable'), { status: 503 });
+    const geminiMock = {
+      models: {
+        generateContent: vi.fn().mockRejectedValue(overloadedErr),
+      },
+    };
+    const fetchMock = vi.fn<typeof fetch>().mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          choices: [{ message: { content: '{"overallScore": 9, "pass": true}' } }],
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const router = new LlmRouter({
+      config: makeConfig(),
+      fetchFn: fetchMock,
+      rateLimiter: fastLimiter(),
+      geminiClient: geminiMock as never,
+      sleepFn: async (ms) => {
+        sleeps.push(ms);
+      },
+    });
+
+    const res = await router.judgeWithVision({
+      systemPrompt: 'judge',
+      userPrompt: 'score',
+      images: [{ mimeType: 'image/png', base64Data: 'AAAA' }],
+    });
+
+    expect(sleeps).toEqual([5000, 15000, 30000]);
+    expect(res.provider).toBe('nvidia-vision');
+    expect(res.model).toBe('meta/llama-3.2-90b-vision-instruct');
+    expect(res.text).toContain('"overallScore": 9');
+
+    const sentBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+      messages: Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>;
+    };
+    expect(sentBody.messages[0]?.content[1]?.image_url?.url).toBe('data:image/png;base64,AAAA');
   });
 });

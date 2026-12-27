@@ -146,7 +146,6 @@ export function scanTemplateHygiene(params: {
     'xray.json',
     'prompt.md',
     'meta.json',
-    `${params.slug}.zip`,
   ];
   for (const rel of requiredFiles) {
     const full = path.join(params.templateDir, rel);
@@ -158,6 +157,13 @@ export function scanTemplateHygiene(params: {
     if (stat.size === 0) {
       errors.push(`Template artifact ${rel} is 0 bytes.`);
     }
+  }
+
+  // Verify gitignored verification ZIP generated under .tmp/zips/<slug>.zip
+  const repoRoot = path.resolve(params.templateDir, '..', '..', '..');
+  const tmpZipPath = path.join(repoRoot, '.tmp', 'zips', `${params.slug}.zip`);
+  if (!fs.existsSync(tmpZipPath) || fs.statSync(tmpZipPath).size === 0) {
+    errors.push(`Missing or empty verification starter ZIP: .tmp/zips/${params.slug}.zip`);
   }
 
   const requiredSections = [

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T03:16:18.960Z",
+  "updatedAt": "2026-12-27T04:21:05.895Z",
   "components": [
     {
       "slug": "aurora-caustics",
@@ -120,7 +120,7 @@
         "Pricing"
       ],
       "bundleKB": 57.05,
-      "hasZip": true,
+      "hasZip": false,
       "hasXray": true,
       "hasPrompt": true,
       "previews": [

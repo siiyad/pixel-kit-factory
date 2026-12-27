@@ -34,7 +34,7 @@ export interface VisionRequest {
 
 export interface VisionResult {
   text: string;
-  provider: 'gemini-vision';
+  provider: 'gemini-vision-primary' | 'gemini-vision-fallback' | 'nvidia-vision';
   model: string;
 }
 
@@ -51,6 +51,7 @@ export interface LlmRouterDependencies {
   rateLimiter?: TokenBucketRateLimiter;
   geminiClient?: Pick<GoogleGenAI, 'models'>;
   timeoutMs?: number;
+  sleepFn?: (ms: number) => Promise<void>;
 }
 
 export class LlmBudgetExceededError extends Error {
@@ -66,6 +67,7 @@ export class LlmRouter {
   private readonly nvidiaLimiter: TokenBucketRateLimiter;
   private readonly geminiClientOverride?: Pick<GoogleGenAI, 'models'>;
   private readonly timeoutMs: number;
+  private readonly sleepFn: (ms: number) => Promise<void>;
   private callsUsed = 0;
 
   constructor(deps: LlmRouterDependencies = {}) {
@@ -80,6 +82,7 @@ export class LlmRouter {
       });
     this.geminiClientOverride = deps.geminiClient;
     this.timeoutMs = deps.timeoutMs ?? 120_000;
+    this.sleepFn = deps.sleepFn ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
   public getCallsUsed(): number {
@@ -326,46 +329,178 @@ export class LlmRouter {
     return { data, provider: result.provider, model: result.model };
   }
 
-  public async judgeWithVision(request: VisionRequest): Promise<VisionResult> {
-    this.consumeBudget();
+  private isOverloadOrRateLimitError(err: unknown): boolean {
+    const status = (err as { status?: number })?.status;
+    if (status === 429 || status === 503) return true;
+    const message = err instanceof Error ? err.message : String(err);
+    return /\b(?:429|503)\b|RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded|rate[\s-]*limit/i.test(message);
+  }
+
+  private async callGeminiVisionWithBackoff(
+    model: string,
+    request: VisionRequest,
+  ): Promise<string> {
+    const backoffDelaysMs = [5_000, 15_000, 30_000];
     const client = this.getGeminiClient();
 
-    logger.info(
-      `Calling gemini-vision (${this.config.geminiVisionModel}) with ${request.images.length} image(s) [budget ${this.callsUsed}/${this.config.maxLlmCallsPerRun}]`,
-    );
-
-    const response = await client.models.generateContent({
-      model: this.config.geminiVisionModel,
-      contents: [
-        {
-          role: 'user',
-          parts: [
-            { text: `${request.systemPrompt}\n\n${request.userPrompt}` },
-            ...request.images.map((img) => ({
-              inlineData: {
-                mimeType: img.mimeType,
-                data: img.base64Data,
-              },
-            })),
+    for (let attempt = 0; attempt <= backoffDelaysMs.length; attempt++) {
+      try {
+        const response = await client.models.generateContent({
+          model,
+          contents: [
+            {
+              role: 'user',
+              parts: [
+                { text: `${request.systemPrompt}\n\n${request.userPrompt}` },
+                ...request.images.map((img) => ({
+                  inlineData: {
+                    mimeType: img.mimeType,
+                    data: img.base64Data,
+                  },
+                })),
+              ],
+            },
           ],
-        },
-      ],
-      config: {
-        temperature: 0.15,
-        maxOutputTokens: 2048,
-        ...(request.responseMimeType ? { responseMimeType: request.responseMimeType } : {}),
-      },
-    });
-
-    const text = response.text?.trim() ?? '';
-    if (!text) {
-      throw new Error('gemini-vision returned an empty response.');
+          config: {
+            temperature: 0.15,
+            maxOutputTokens: 2048,
+            ...(request.responseMimeType ? { responseMimeType: request.responseMimeType } : {}),
+          },
+        });
+        const text = response.text?.trim() ?? '';
+        if (!text) {
+          throw new Error(`Gemini vision model "${model}" returned an empty response.`);
+        }
+        return text;
+      } catch (err) {
+        if (attempt < backoffDelaysMs.length && this.isOverloadOrRateLimitError(err)) {
+          const waitMs = backoffDelaysMs[attempt]!;
+          logger.warn(
+            `Gemini vision "${model}" returned 429/503 (attempt ${attempt + 1}/${backoffDelaysMs.length + 1}); backing off ${waitMs / 1000}s`,
+          );
+          await this.sleepFn(waitMs);
+          continue;
+        }
+        throw err;
+      }
     }
 
-    return {
-      text,
-      provider: 'gemini-vision',
-      model: this.config.geminiVisionModel,
+    throw new Error(`Gemini vision model "${model}" exhausted retry backoff.`);
+  }
+
+  private async callNvidiaVision(request: VisionRequest): Promise<string> {
+    if (!this.config.nvidiaApiKey) {
+      throw new Error('NVIDIA_API_KEY is not configured for vision fallback.');
+    }
+    await this.nvidiaLimiter.acquire();
+
+    const contentParts: Array<
+      | { type: 'text'; text: string }
+      | { type: 'image_url'; image_url: { url: string } }
+    > = [
+      { type: 'text', text: `${request.systemPrompt}\n\n${request.userPrompt}` },
+      ...request.images.map((img) => ({
+        type: 'image_url' as const,
+        image_url: { url: `data:${img.mimeType};base64,${img.base64Data}` },
+      })),
+    ];
+
+    const endpoint = `${this.config.nvidiaBaseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const response = await this.fetchFn(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${this.config.nvidiaApiKey}`,
+      },
+      body: JSON.stringify({
+        model: this.config.nvidiaVisionModel,
+        messages: [{ role: 'user', content: contentParts }],
+        temperature: 0.15,
+        max_tokens: 2048,
+      }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+
+    if (!response.ok) {
+      const errorText = (await response.text()).slice(0, 400);
+      const err = new Error(
+        `nvidia-vision (${this.config.nvidiaVisionModel}) failed with HTTP ${response.status}: ${errorText}`,
+      ) as Error & { status?: number };
+      err.status = response.status;
+      throw err;
+    }
+
+    const payload = (await response.json()) as {
+      choices?: Array<{ message?: { content?: string } }>;
     };
+    const text = payload.choices?.[0]?.message?.content?.trim() ?? '';
+    if (!text) {
+      throw new Error('nvidia-vision returned an empty message payload.');
+    }
+    return text;
+  }
+
+  public async judgeWithVision(request: VisionRequest): Promise<VisionResult> {
+    const chain: Array<{
+      provider: VisionResult['provider'];
+      model: string;
+      execute: () => Promise<string>;
+    }> = [];
+
+    if (this.config.geminiApiKey || this.geminiClientOverride) {
+      chain.push({
+        provider: 'gemini-vision-primary',
+        model: this.config.geminiVisionPrimary,
+        execute: () => this.callGeminiVisionWithBackoff(this.config.geminiVisionPrimary, request),
+      });
+
+      if (
+        this.config.geminiVisionFallback &&
+        this.config.geminiVisionFallback !== this.config.geminiVisionPrimary
+      ) {
+        chain.push({
+          provider: 'gemini-vision-fallback',
+          model: this.config.geminiVisionFallback,
+          execute: () => this.callGeminiVisionWithBackoff(this.config.geminiVisionFallback!, request),
+        });
+      }
+    }
+
+    if (this.config.nvidiaApiKey) {
+      chain.push({
+        provider: 'nvidia-vision',
+        model: this.config.nvidiaVisionModel,
+        execute: () => this.callNvidiaVision(request),
+      });
+    }
+
+    if (chain.length === 0) {
+      throw new Error('No Vision providers configured. Set GEMINI_API_KEY and/or NVIDIA_API_KEY.');
+    }
+
+    const failures: string[] = [];
+    for (const candidate of chain) {
+      this.consumeBudget();
+      try {
+        logger.info(
+          `Calling ${candidate.provider} (${candidate.model}) with ${request.images.length} image(s) [budget ${this.callsUsed}/${this.config.maxLlmCallsPerRun}]`,
+        );
+        const text = await candidate.execute();
+        return {
+          text,
+          provider: candidate.provider,
+          model: candidate.model,
+        };
+      } catch (err) {
+        if (err instanceof LlmBudgetExceededError) throw err;
+        const message = err instanceof Error ? err.message : String(err);
+        failures.push(`${candidate.provider}: ${message}`);
+        logger.warn(`Vision provider ${candidate.provider} failed; trying next fallback.`, {
+          message: message.slice(0, 220),
+        });
+      }
+    }
+
+    throw new Error(`All configured Vision providers failed: ${failures.join(' | ')}`);
   }
 }

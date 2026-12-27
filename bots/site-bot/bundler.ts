@@ -73,8 +73,11 @@ function rewriteSectionImportsForStandalone(code: string): string {
 }
 
 export async function createTemplateStarterZip(options: BundleTemplateZipOptions): Promise<string> {
-  const zipPath = path.join(options.templateDir, `${options.slug}.zip`);
-  fs.mkdirSync(options.templateDir, { recursive: true });
+  // Store verification ZIPs in gitignored .tmp/zips/ to avoid binary bloat in Git history.
+  const repoRoot = path.resolve(options.templateDir, '..', '..', '..');
+  const zipsDir = path.join(repoRoot, '.tmp', 'zips');
+  const zipPath = path.join(zipsDir, `${options.slug}.zip`);
+  fs.mkdirSync(zipsDir, { recursive: true });
 
   await new Promise<void>((resolve, reject) => {
     const output = fs.createWriteStream(zipPath);

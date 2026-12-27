@@ -81,7 +81,9 @@ async function main() {
     await downloadFile(`${base}/meta.json`, path.join(OUT_DIR, `templates/${tpl.slug}/meta.json`));
     await downloadFile(`${base}/xray.json`, path.join(OUT_DIR, `templates/${tpl.slug}/xray.json`));
     await downloadFile(`${base}/prompt.md`, path.join(OUT_DIR, `templates/${tpl.slug}/prompt.md`));
-    await downloadFile(`${base}/${tpl.slug}.zip`, path.join(OUT_DIR, `templates/${tpl.slug}/${tpl.slug}.zip`));
+    // NOTE: Binary .zip archives are NOT committed to Git history in pixel-kit-factory.
+    // Generate downloadable /public/downloads/<slug>.zip inside pixel-kit's build step
+    // from each template's source files (meta.json, xray.json, sections/, TemplatePage.tsx).
   }
 
   console.log(

@@ -42,12 +42,15 @@ export interface RuntimeConfig {
   nvidiaBaseUrl: string;
   nvidiaPrimaryModel: string;
   nvidiaFallbackModel: string;
+  nvidiaVisionModel: string;
   tokenRouterBaseUrl?: string;
   tokenRouterApiKey?: string;
   tokenRouterModel: string;
   geminiApiKey?: string;
   geminiTextModel: string;
   geminiVisionModel: string;
+  geminiVisionPrimary: string;
+  geminiVisionFallback?: string;
   nvidiaRpmLimit: number;
   maxLlmCallsPerRun: number;
   maxRetriesPerItem: number;
@@ -82,12 +85,18 @@ export function loadRuntimeConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): R
     nvidiaBaseUrl: (env.NVIDIA_BASE_URL?.trim() || 'https://integrate.api.nvidia.com/v1').replace(/\/+$/, ''),
     nvidiaPrimaryModel: env.NVIDIA_PRIMARY_MODEL?.trim() || 'nvidia/nemotron-3-ultra-550b-a55b',
     nvidiaFallbackModel: env.NVIDIA_FALLBACK_MODEL?.trim() || 'qwen/qwen3-coder-480b-a35b-instruct',
+    nvidiaVisionModel: env.NVIDIA_VISION_MODEL?.trim() || 'meta/llama-3.2-90b-vision-instruct',
     tokenRouterBaseUrl: env.TOKENROUTER_BASE_URL?.trim().replace(/\/+$/, '') || undefined,
     tokenRouterApiKey,
     tokenRouterModel: env.TOKENROUTER_MODEL?.trim() || 'deepseek-chat',
     geminiApiKey,
     geminiTextModel: env.GEMINI_TEXT_MODEL?.trim() || 'gemini-3.8-flash',
     geminiVisionModel: env.GEMINI_VISION_MODEL?.trim() || 'gemini-3.8-flash',
+    geminiVisionPrimary:
+      env.GEMINI_VISION_PRIMARY?.trim() ||
+      env.GEMINI_VISION_MODEL?.trim() ||
+      'gemini-3.8-flash',
+    geminiVisionFallback: env.GEMINI_VISION_FALLBACK?.trim() || undefined,
     nvidiaRpmLimit: Math.min(parsePositiveInt(env.NVIDIA_RPM_LIMIT, 12), 12),
     maxLlmCallsPerRun: parsePositiveInt(env.MAX_LLM_CALLS_PER_RUN, 25),
     maxRetriesPerItem: Math.min(parsePositiveInt(env.MAX_RETRIES_PER_ITEM, 2), 2),

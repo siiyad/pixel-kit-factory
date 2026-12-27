@@ -2,8 +2,8 @@ name: Site Factory
 
 on:
   schedule:
-    # Safe throttled cadence: weekly on Sundays, max 1 template per run
-    - cron: '23 5 * * 0'
+    # Safe throttled cadence: weekly on Sundays at 06:00 UTC, max 1 template per run
+    - cron: '0 6 * * 0'
   workflow_dispatch:
     inputs:
       name:
@@ -20,7 +20,7 @@ on:
         type: string
 
 concurrency:
-  group: site-factory
+  group: pixel-kit-factory-writer
   cancel-in-progress: false
 
 permissions:
