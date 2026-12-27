@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T05:13:07.354Z",
+  "updatedAt": "2026-12-27T05:36:42.020Z",
   "entries": [
     {
       "slug": "kestrel-telemetry",
@@ -40,6 +40,25 @@
       "status": "approved",
       "reason": "Offline smoke verified (Steps 1 & 2 passed; Step 3 requires GEMINI_API_KEY).",
       "processedAt": "2026-12-27T05:13:07.351Z"
+    },
+    {
+      "slug": "obsidian-topography",
+      "name": "ObsidianTopography",
+      "type": "component",
+      "category": "Backgrounds",
+      "tags": [
+        "Background",
+        "WebGL2",
+        "Topography",
+        "Shaders",
+        "OGL",
+        "Interactive"
+      ],
+      "sourceUrl": null,
+      "repo": null,
+      "path": null,
+      "status": "pr-opened",
+      "processedAt": "2026-12-27T05:36:42.019Z"
     }
   ]
 }

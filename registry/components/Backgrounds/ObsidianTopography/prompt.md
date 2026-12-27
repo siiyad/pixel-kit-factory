@@ -1,0 +1,1 @@
+ObsidianTopography is an immersive WebGL2 background component built with OGL. It renders dynamic multi-octave FBM topographic contour lines over an obsidian base with smooth mouse tracking, surface normals, and configurable elevation scaling.

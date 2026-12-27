@@ -1,0 +1,14 @@
+.obsidian-topography-container {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  overflow: hidden;
+  outline: none;
+  background-color: #060010;
+}
+
+.obsidian-topography-container:focus-visible {
+  outline: 2px solid #ffffff;
+}

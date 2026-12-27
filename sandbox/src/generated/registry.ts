@@ -50,6 +50,17 @@ export const SANDBOX_COMPONENTS: SandboxComponentEntry[] = [
     propsSchema: [{"name":"speed","label":"Flow Speed","type":"number","defaultValue":1,"min":0.2,"max":3,"step":0.1},{"name":"intensity","label":"Caustic Intensity","type":"number","defaultValue":1.2,"min":0.4,"max":2,"step":0.1},{"name":"warp","label":"Domain Warp","type":"number","defaultValue":1.9,"min":0.8,"max":3.5,"step":0.1},{"name":"primaryColor","label":"Primary Accent","type":"color","defaultValue":"#38f2c8"},{"name":"secondaryColor","label":"Secondary Tone","type":"color","defaultValue":"#3c8c9e"},{"name":"interactive","label":"Pointer Lensing","type":"boolean","defaultValue":true}],
     loadDemo: () => import("@registry/components/Backgrounds/AuroraCaustics/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
   },
+  {
+    slug: "obsidian-topography",
+    displayName: "ObsidianTopography",
+    category: "Backgrounds",
+    description: "High-craft WebGL2 animated topographic elevation contours rendered over obsidian depth with iridescent cursor response and dynamic multi-octave FBM noise.",
+    license: "MIT",
+    dependencies: ["ogl"],
+    bundleKB: 6.79,
+    propsSchema: [{"name":"speed","label":"Speed","type":"number","defaultValue":1,"min":0.1,"max":3,"step":0.1},{"name":"lineThickness","label":"Line Thickness","type":"number","defaultValue":0.015,"min":0.005,"max":0.05,"step":0.005},{"name":"lineColor","label":"Line Color","type":"color","defaultValue":"#38f2c8"},{"name":"elevationScale","label":"Elevation Scale","type":"number","defaultValue":0.4,"min":0.1,"max":1,"step":0.1},{"name":"cursorEffect","label":"Cursor Effect","type":"boolean","defaultValue":true}],
+    loadDemo: () => import("@registry/components/Backgrounds/ObsidianTopography/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
+  },
 ];
 
 export const SANDBOX_TEMPLATES: SandboxTemplateEntry[] = [
