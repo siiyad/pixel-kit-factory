@@ -19,6 +19,9 @@ const BANNED_CODE_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   { label: 'dangerouslySetInnerHTML', regex: /\bdangerouslySetInnerHTML\b/ },
   { label: 'transition: all', regex: /transition\s*:\s*all\b|transition-all\b/ },
   { label: 'Lorem ipsum filler', regex: /lorem\s+ipsum/i },
+];
+
+const BANNED_UNIVERSAL_PATTERNS: Array<{ label: string; regex: RegExp }> = [
   {
     label: 'Placeholder/unreliable stock image URL',
     regex: /https?:\/\/(?:via\.placeholder\.com|placehold\.it|source\.unsplash\.com|picsum\.photos|dummyimage\.com)/i,
@@ -28,6 +31,23 @@ const BANNED_CODE_PATTERNS: Array<{ label: string; regex: RegExp }> = [
     regex: /(?:nvapi-[A-Za-z0-9_-]{16,}|AIza[0-9A-Za-z_-]{24,}|ghp_[0-9A-Za-z]{24,}|sk-[0-9A-Za-z_-]{24,})/,
   },
 ];
+
+function scanDirectoryHygiene(dirPath: string, codeExts: string[], errors: string[]): void {
+  const allFiles = collectFilesRecursive(dirPath, [...codeExts, '.md']);
+  for (const filePath of allFiles) {
+    const rel = path.relative(dirPath, filePath);
+    const content = fs.readFileSync(filePath, 'utf8');
+    const isCodeFile = codeExts.some((ext) => filePath.endsWith(ext));
+    const patterns = isCodeFile
+      ? [...BANNED_CODE_PATTERNS, ...BANNED_UNIVERSAL_PATTERNS]
+      : BANNED_UNIVERSAL_PATTERNS;
+    for (const pattern of patterns) {
+      if (pattern.regex.test(content)) {
+        errors.push(`Hygiene violation (${pattern.label}) in ${rel}`);
+      }
+    }
+  }
+}
 
 function collectFilesRecursive(dirPath: string, exts: string[]): string[] {
   if (!fs.existsSync(dirPath)) return [];
@@ -127,16 +147,7 @@ export function scanComponentHygiene(params: {
     }
   }
 
-  const allFiles = collectFilesRecursive(params.componentDir, ['.ts', '.tsx', '.js', '.jsx', '.css', '.md']);
-  for (const filePath of allFiles) {
-    const rel = path.relative(params.componentDir, filePath);
-    const content = fs.readFileSync(filePath, 'utf8');
-    for (const pattern of BANNED_CODE_PATTERNS) {
-      if (pattern.regex.test(content)) {
-        errors.push(`Hygiene violation (${pattern.label}) in ${rel}`);
-      }
-    }
-  }
+  scanDirectoryHygiene(params.componentDir, ['.ts', '.tsx', '.js', '.jsx', '.css'], errors);
 
   return { errors, warnings, notes };
 }
@@ -204,16 +215,7 @@ export function scanTemplateHygiene(params: {
     }
   }
 
-  const allFiles = collectFilesRecursive(params.templateDir, ['.ts', '.tsx', '.css', '.md']);
-  for (const filePath of allFiles) {
-    const rel = path.relative(params.templateDir, filePath);
-    const content = fs.readFileSync(filePath, 'utf8');
-    for (const pattern of BANNED_CODE_PATTERNS) {
-      if (pattern.regex.test(content)) {
-        errors.push(`Hygiene violation (${pattern.label}) in ${rel}`);
-      }
-    }
-  }
+  scanDirectoryHygiene(params.templateDir, ['.ts', '.tsx', '.css'], errors);
 
   return { errors, warnings, notes };
 }

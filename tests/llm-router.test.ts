@@ -213,6 +213,35 @@ describe('llm-router', () => {
     expect(sentBody.max_tokens).toBe(4096);
   });
 
+  it('caps Groq max_tokens at 4096 while allowing 8192 on NVIDIA', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(new Response('Please try again in 45s.', { status: 429 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'nvidia 8k ok' } }] }), {
+          status: 200,
+        }),
+      );
+
+    const router = new LlmRouter({
+      config: makeConfig({
+        geminiApiKey: undefined,
+        groqApiKey: 'gsk_test_key_1234567890',
+        tokenRouterApiKey: undefined,
+        tokenRouterBaseUrl: undefined,
+      }),
+      fetchFn: fetchMock,
+      ...routerBase(),
+    });
+
+    const res = await router.generateText({ systemPrompt: 's', userPrompt: 'u', maxTokens: 8192 });
+    expect(res.provider).toBe('nvidia-primary');
+    const groqBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    const nvidiaBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as Record<string, unknown>;
+    expect(groqBody.max_tokens).toBe(4096);
+    expect(nvidiaBody.max_tokens).toBe(8192);
+  });
+
   it('does not wait on Groq 429 when requested wait exceeds 30s and fails over', async () => {
     const sleeps: number[] = [];
     const fetchMock = vi
