@@ -1,0 +1,19 @@
+{
+  "slug": "glass-button",
+  "name": "GlassButton",
+  "type": "component",
+  "category": "Micro",
+  "tags": [
+    "Micro",
+    "Glassmorphism",
+    "Button",
+    "Motion",
+    "Interactive"
+  ],
+  "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/shimmer-button.tsx",
+  "repo": "magicuidesign/magicui",
+  "path": "apps/www/registry/magicui/shimmer-button.tsx",
+  "license": "MIT",
+  "status": "pr-opened",
+  "processedAt": "2026-12-27T15:26:29.028Z"
+}

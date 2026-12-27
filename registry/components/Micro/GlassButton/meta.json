@@ -1,0 +1,53 @@
+{
+  "slug": "glass-button",
+  "displayName": "GlassButton",
+  "category": "Micro",
+  "description": "An interactive macOS Liquid Glass flagship button featuring real-time pointer tracking, organic continuous caustics, specular optical rim highlights, and high-performance GPU spring physics.",
+  "tags": [
+    "Micro",
+    "Glassmorphism",
+    "Button",
+    "Motion",
+    "Interactive"
+  ],
+  "dependencies": [
+    "motion"
+  ],
+  "license": "MIT",
+  "attribution": {
+    "repo": "magicuidesign/magicui",
+    "path": "apps/www/registry/magicui/shimmer-button.tsx",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/magicuidesign/magicui/blob/main/LICENSE.md",
+    "notice": "Copyright (c) Magic UI"
+  },
+  "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/shimmer-button.tsx",
+  "propsSchema": [
+    {
+      "name": "shimmerColor",
+      "label": "Shimmer Color",
+      "type": "string",
+      "defaultValue": "rgba(255, 255, 255, 0.4)"
+    },
+    {
+      "name": "shimmerDuration",
+      "label": "Animation Speed",
+      "type": "string",
+      "defaultValue": "3s"
+    },
+    {
+      "name": "borderRadius",
+      "label": "Border Radius",
+      "type": "string",
+      "defaultValue": "24px"
+    },
+    {
+      "name": "background",
+      "label": "Surface Background",
+      "type": "string",
+      "defaultValue": "rgba(13, 19, 36, 0.72)"
+    }
+  ],
+  "bundleKB": 4.88,
+  "createdAt": "2026-12-27T15:24:39.091Z"
+}
