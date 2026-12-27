@@ -1,0 +1,150 @@
+/* hallmark: v2.0.0 | scope: app | theme: custom (pixel-kit obsidian stage) | fonts: Syne, Instrument Sans, JetBrains Mono */
+/* critique: Obsidian #060010 dark stage with neutral hairline surfaces and single glacial-mint signal (#38f2c8) so shaders and templates own visual attention. */
+@import "tailwindcss";
+@source "../../registry/components/**/*.tsx";
+@source "../../registry/components/**/*.jsx";
+@source "../../registry/templates/**/*.tsx";
+
+:root {
+  --pk-bg: #060010;
+  --pk-surface: #0d0a16;
+  --pk-surface-elevated: #14111f;
+  --pk-border: rgba(242, 240, 247, 0.12);
+  --pk-border-strong: rgba(242, 240, 247, 0.24);
+  --pk-ink: #f4f2f8;
+  --pk-ink-muted: #9e98ae;
+  --pk-ink-subtle: #6e687f;
+  --pk-accent: #38f2c8;
+  --pk-accent-ink: #041512;
+  --pk-danger: #ff6b7a;
+  --pk-warning: #f5b947;
+  --pk-font-display: "Syne", system-ui, sans-serif;
+  --pk-font-body: "Instrument Sans", system-ui, -apple-system, sans-serif;
+  --pk-font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+  --pk-radius-sm: 6px;
+  --pk-radius-md: 10px;
+  --pk-radius-lg: 16px;
+  --pk-max-width: 1320px;
+}
+
+html,
+body {
+  background-color: var(--pk-bg);
+  color: var(--pk-ink);
+  font-family: var(--pk-font-body);
+  overflow-x: clip;
+  margin: 0;
+  padding: 0;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+h1,
+h2,
+h3,
+.font-display {
+  font-family: var(--pk-font-display);
+  overflow-wrap: break-word;
+  min-width: 0;
+}
+
+code,
+pre,
+.font-mono-code {
+  font-family: var(--pk-font-mono);
+}
+
+:focus-visible {
+  outline: 2px solid var(--pk-accent);
+  outline-offset: 2px;
+}
+
+.pk-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45rem;
+  border-radius: var(--pk-radius-sm);
+  border: 1px solid var(--pk-border-strong);
+  background-color: var(--pk-surface-elevated);
+  color: var(--pk-ink);
+  padding: 0.45rem 0.85rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  line-height: 1.25;
+  cursor: pointer;
+  transition: transform 140ms ease, opacity 140ms ease, background-color 140ms ease, border-color 140ms ease;
+}
+
+.pk-btn:hover {
+  border-color: var(--pk-accent);
+  background-color: var(--pk-surface);
+}
+
+.pk-btn:active {
+  transform: translateY(1px);
+}
+
+.pk-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.pk-btn-primary {
+  background-color: var(--pk-accent);
+  border-color: var(--pk-accent);
+  color: var(--pk-accent-ink);
+  font-weight: 600;
+}
+
+.pk-btn-primary:hover {
+  opacity: 0.9;
+  background-color: var(--pk-accent);
+}
+
+.pk-range {
+  width: 100%;
+  accent-color: var(--pk-accent);
+  cursor: pointer;
+}
+
+.pk-input {
+  width: 100%;
+  border-radius: var(--pk-radius-sm);
+  border: 1px solid var(--pk-border);
+  background-color: var(--pk-bg);
+  color: var(--pk-ink);
+  padding: 0.4rem 0.6rem;
+  font-size: 0.875rem;
+  line-height: 1.3;
+}
+
+.pk-input:hover {
+  border-color: var(--pk-border-strong);
+}
+
+.pk-checker-stage {
+  background-color: var(--pk-bg);
+  background-image:
+    radial-gradient(circle at 50% 0%, rgba(56, 242, 200, 0.04), transparent 55%),
+    linear-gradient(rgba(244, 242, 248, 0.03) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(244, 242, 248, 0.03) 1px, transparent 1px);
+  background-size: 100% 100%, 40px 40px, 40px 40px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}

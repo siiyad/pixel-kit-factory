@@ -1,0 +1,65 @@
+{
+  "schemaVersion": 1,
+  "templates": [
+    {
+      "slug": "kestrel-telemetry",
+      "style": "Dark atmospheric edge inference & WebGL shader observability platform",
+      "tags": ["devtools", "observability", "webgl", "dark", "saas"]
+    },
+    {
+      "slug": "halcyon-acoustics",
+      "style": "Precision dark studio hardware page for modular spatial audio synthesizers",
+      "tags": ["audio", "hardware", "minimal", "dark", "product"]
+    },
+    {
+      "slug": "meridian-foundry",
+      "style": "High-contrast brutalist editorial showcase for an independent digital type foundry",
+      "tags": ["typography", "editorial", "foundry", "minimal", "creative"]
+    },
+    {
+      "slug": "cinder-compute",
+      "style": "Technical obsidian cloud GPU cluster platform with live workload routing aesthetic",
+      "tags": ["cloud", "gpu", "infra", "dark", "developer"]
+    },
+    {
+      "slug": "solstice-grid",
+      "style": "Climate telemetry and renewable microgrid control software with clean mineral teal palette",
+      "tags": ["climate", "energy", "telemetry", "b2b", "platform"]
+    },
+    {
+      "slug": "vector-atelier",
+      "style": "Creative engineering agency portfolio featuring crisp motion grammar and modular case index",
+      "tags": ["agency", "studio", "portfolio", "motion", "creative"]
+    },
+    {
+      "slug": "obsidian-vaultdb",
+      "style": "Local-first encrypted SQLite synchronization engine landing page for systems engineers",
+      "tags": ["database", "local-first", "security", "devtools", "dark"]
+    },
+    {
+      "slug": "prism-optics",
+      "style": "Photonics and computational imaging lab site with crisp glassmorphic restraint",
+      "tags": ["science", "optics", "imaging", "lab", "technical"]
+    },
+    {
+      "slug": "driftline-logistics",
+      "style": "Autonomous maritime freight routing platform with crisp Swiss-grid typography",
+      "tags": ["logistics", "maritime", "enterprise", "grid", "saas"]
+    },
+    {
+      "slug": "lattice-cad",
+      "style": "Browser-native parametric CAD workspace marketing page with dark drafting contrast",
+      "tags": ["cad", "3d", "engineering", "browser", "workspace"]
+    },
+    {
+      "slug": "nocturne-publishing",
+      "style": "Independent technical monograph press with archival editorial cadence",
+      "tags": ["publishing", "books", "editorial", "dark", "culture"]
+    },
+    {
+      "slug": "cobalt-payments",
+      "style": "Developer-first multi-currency treasury API platform with crisp mono-numeric hierarchy",
+      "tags": ["fintech", "api", "treasury", "b2b", "developer"]
+    }
+  ]
+}

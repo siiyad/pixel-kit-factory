@@ -1,0 +1,134 @@
+name: Component Factory
+
+on:
+  schedule:
+    # Safe throttled cadence: every 48 hours, max 2 items per run
+    - cron: '17 4 */2 * *'
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Execution mode'
+        required: true
+        type: choice
+        default: discover
+        options:
+          - discover
+          - create
+          - mit
+      category:
+        description: 'Component category (required for create/mit)'
+        required: false
+        type: choice
+        default: Backgrounds
+        options:
+          - Backgrounds
+          - Text
+          - Animations
+          - Components
+          - Micro
+      concept:
+        description: 'Detailed concept (for create mode)'
+        required: false
+        type: string
+      repo:
+        description: 'GitHub owner/repo (for mit mode)'
+        required: false
+        type: string
+      path:
+        description: 'Source file path inside repo (for mit mode)'
+        required: false
+        type: string
+      ref_url:
+        description: 'Optional public inspiration URL (metadata only, zero code scraped)'
+        required: false
+        type: string
+      limit:
+        description: 'Max items to build in discover mode (1-3)'
+        required: false
+        type: string
+        default: '2'
+
+concurrency:
+  group: component-factory
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  build-components:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b' }}
+      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'qwen/qwen3-coder-480b-a35b-instruct' }}
+      TOKENROUTER_BASE_URL: ${{ secrets.TOKENROUTER_BASE_URL }}
+      TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
+      TOKENROUTER_MODEL: ${{ vars.TOKENROUTER_MODEL || 'deepseek-chat' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.8-flash' }}
+      GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.8-flash' }}
+      LIVE_REGISTRY_URL: ${{ vars.LIVE_REGISTRY_URL }}
+      MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '25' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Configure git bot identity
+        run: |
+          git config user.name "pixel-kit-factory[bot]"
+          git config user.email "pixel-kit-factory[bot]@users.noreply.github.com"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium & system deps
+        run: npx playwright install --with-deps chromium
+
+      - name: Run component-bot
+        env:
+          INPUT_MODE: ${{ inputs.mode || 'discover' }}
+          INPUT_CATEGORY: ${{ inputs.category || 'Backgrounds' }}
+          INPUT_CONCEPT: ${{ inputs.concept }}
+          INPUT_REPO: ${{ inputs.repo }}
+          INPUT_PATH: ${{ inputs.path }}
+          INPUT_REF_URL: ${{ inputs.ref_url }}
+          INPUT_LIMIT: ${{ inputs.limit || '2' }}
+        run: |
+          set -euo pipefail
+          ARGS=(--mode "$INPUT_MODE")
+          if [[ "$INPUT_MODE" == "discover" ]]; then
+            ARGS+=(--limit "$INPUT_LIMIT")
+          elif [[ "$INPUT_MODE" == "create" ]]; then
+            ARGS+=(--category "$INPUT_CATEGORY" --concept "$INPUT_CONCEPT")
+            if [[ -n "$INPUT_REF_URL" ]]; then
+              ARGS+=(--ref "$INPUT_REF_URL")
+            fi
+          elif [[ "$INPUT_MODE" == "mit" ]]; then
+            ARGS+=(--category "$INPUT_CATEGORY" --repo "$INPUT_REPO" --path "$INPUT_PATH")
+          fi
+          npm run bot:component -- "${ARGS[@]}"
+
+      - name: Upload Playwright screenshots
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: component-playwright-previews-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            .tmp/verify/**/*.png
+            registry/previews/**/*.png

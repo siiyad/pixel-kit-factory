@@ -1,0 +1,45 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-27T03:16:18.976Z",
+  "entries": [
+    {
+      "slug": "aurora-caustics",
+      "name": "Aurora Caustics",
+      "type": "component",
+      "category": "Backgrounds",
+      "tags": [
+        "ogl",
+        "webgl2",
+        "glsl",
+        "caustics",
+        "shader",
+        "background"
+      ],
+      "sourceUrl": null,
+      "repo": null,
+      "path": null,
+      "status": "approved",
+      "reason": "Offline smoke verified (Steps 1 & 2 passed; Step 3 requires GEMINI_API_KEY).",
+      "processedAt": "2026-12-27T03:15:50.945Z"
+    },
+    {
+      "slug": "kestrel-telemetry",
+      "name": "Kestrel Telemetry",
+      "type": "template",
+      "tags": [
+        "devtools",
+        "webgl2",
+        "observability",
+        "dark",
+        "saas",
+        "motion"
+      ],
+      "sourceUrl": null,
+      "repo": null,
+      "path": null,
+      "status": "approved",
+      "reason": "Offline smoke verified (Steps 1 & 2 passed; Step 3 requires GEMINI_API_KEY).",
+      "processedAt": "2026-12-27T03:16:18.972Z"
+    }
+  ]
+}

@@ -1,0 +1,99 @@
+name: Site Factory
+
+on:
+  schedule:
+    # Safe throttled cadence: weekly on Sundays, max 1 template per run
+    - cron: '23 5 * * 0'
+  workflow_dispatch:
+    inputs:
+      name:
+        description: 'Template slug (e.g., halcyon-acoustics)'
+        required: true
+        type: string
+      style:
+        description: 'Aesthetic direction & industry description'
+        required: true
+        type: string
+      ref_url:
+        description: 'Optional public inspiration URL (metadata only, zero code scraped)'
+        required: false
+        type: string
+
+concurrency:
+  group: site-factory
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  pull-requests: write
+
+jobs:
+  build-site-template:
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    env:
+      NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
+      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b' }}
+      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'qwen/qwen3-coder-480b-a35b-instruct' }}
+      TOKENROUTER_BASE_URL: ${{ secrets.TOKENROUTER_BASE_URL }}
+      TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
+      TOKENROUTER_MODEL: ${{ vars.TOKENROUTER_MODEL || 'deepseek-chat' }}
+      GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.8-flash' }}
+      GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.8-flash' }}
+      LIVE_REGISTRY_URL: ${{ vars.LIVE_REGISTRY_URL }}
+      MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '25' }}
+      GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      GITHUB_REPOSITORY: ${{ github.repository }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Setup Node.js 22
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Configure git bot identity
+        run: |
+          git config user.name "pixel-kit-factory[bot]"
+          git config user.email "pixel-kit-factory[bot]@users.noreply.github.com"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install Playwright Chromium & system deps
+        run: npx playwright install --with-deps chromium
+
+      - name: Run site-bot
+        env:
+          INPUT_NAME: ${{ inputs.name }}
+          INPUT_STYLE: ${{ inputs.style }}
+          INPUT_REF_URL: ${{ inputs.ref_url }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$INPUT_NAME" && -n "$INPUT_STYLE" ]]; then
+            ARGS=(--name "$INPUT_NAME" --style "$INPUT_STYLE")
+            if [[ -n "$INPUT_REF_URL" ]]; then
+              ARGS+=(--ref "$INPUT_REF_URL")
+            fi
+            npm run bot:site -- "${ARGS[@]}"
+          else
+            npm run bot:site -- --mode discover --limit 1
+          fi
+
+      - name: Upload Playwright screenshots & starter archive
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-playwright-previews-${{ github.run_id }}
+          if-no-files-found: ignore
+          retention-days: 14
+          path: |
+            .tmp/verify/**/*.png
+            registry/previews/**/*.png
+            registry/templates/*/*.zip

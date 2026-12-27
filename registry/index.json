@@ -1,0 +1,133 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-27T03:16:18.960Z",
+  "components": [
+    {
+      "slug": "aurora-caustics",
+      "folderName": "AuroraCaustics",
+      "displayName": "Aurora Caustics",
+      "category": "Backgrounds",
+      "description": "Real-time OGL WebGL2 domain-warped FBM liquid caustics shader with pointer-reactive gravitational lensing, DPR cap <= 2, ResizeObserver, and full context disposal.",
+      "tags": [
+        "ogl",
+        "webgl2",
+        "glsl",
+        "caustics",
+        "shader",
+        "background"
+      ],
+      "dependencies": [
+        "ogl"
+      ],
+      "license": "MIT",
+      "attribution": null,
+      "sourceUrl": null,
+      "bundleKB": 8.13,
+      "variants": [
+        "TS-TW",
+        "JS-TW",
+        "TS-CSS",
+        "JS-CSS"
+      ],
+      "hasPrompt": true,
+      "propsSchema": [
+        {
+          "name": "speed",
+          "label": "Flow Speed",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 0.2,
+          "max": 3,
+          "step": 0.1
+        },
+        {
+          "name": "intensity",
+          "label": "Caustic Intensity",
+          "type": "number",
+          "defaultValue": 1.2,
+          "min": 0.4,
+          "max": 2,
+          "step": 0.1
+        },
+        {
+          "name": "warp",
+          "label": "Domain Warp",
+          "type": "number",
+          "defaultValue": 1.9,
+          "min": 0.8,
+          "max": 3.5,
+          "step": 0.1
+        },
+        {
+          "name": "primaryColor",
+          "label": "Primary Accent",
+          "type": "color",
+          "defaultValue": "#38f2c8"
+        },
+        {
+          "name": "secondaryColor",
+          "label": "Secondary Tone",
+          "type": "color",
+          "defaultValue": "#3c8c9e"
+        },
+        {
+          "name": "interactive",
+          "label": "Pointer Lensing",
+          "type": "boolean",
+          "defaultValue": true
+        }
+      ],
+      "previews": [
+        "registry/previews/aurora-caustics/hover.png",
+        "registry/previews/aurora-caustics/t100.png",
+        "registry/previews/aurora-caustics/t900.png"
+      ],
+      "entryPath": "registry/components/Backgrounds/AuroraCaustics/demo.tsx"
+    }
+  ],
+  "templates": [
+    {
+      "slug": "kestrel-telemetry",
+      "folderName": "kestrel-telemetry",
+      "displayName": "Kestrel Telemetry",
+      "style": "Dark atmospheric edge inference & WebGL shader observability platform",
+      "description": "Modular 7-section dark developer platform template integrating live AuroraCaustics WebGL2 hero shader, Motion layoutId workbench tabs, responsive bento architecture grid, and standalone Vite starter archive.",
+      "tags": [
+        "devtools",
+        "webgl2",
+        "observability",
+        "dark",
+        "saas",
+        "motion"
+      ],
+      "dependencies": [
+        "ogl",
+        "motion",
+        "lucide-react"
+      ],
+      "license": "MIT",
+      "sourceUrl": null,
+      "usedComponents": [
+        "aurora-caustics"
+      ],
+      "sections": [
+        "BentoFeatures",
+        "Footer",
+        "Hero",
+        "InteractiveShowcase",
+        "LogoStrip",
+        "Navbar",
+        "Pricing"
+      ],
+      "bundleKB": 57.05,
+      "hasZip": true,
+      "hasXray": true,
+      "hasPrompt": true,
+      "previews": [
+        "registry/previews/kestrel-telemetry/desktop.png",
+        "registry/previews/kestrel-telemetry/mobile.png"
+      ],
+      "entryPath": "registry/templates/kestrel-telemetry/TemplatePage.tsx"
+    }
+  ]
+}

@@ -1,0 +1,36 @@
+{
+  "compilerOptions": {
+    "target": "ES2022",
+    "lib": ["ES2023", "DOM", "DOM.Iterable"],
+    "module": "ESNext",
+    "moduleResolution": "Bundler",
+    "jsx": "react-jsx",
+    "strict": true,
+    "noUncheckedIndexedAccess": false,
+    "noEmit": true,
+    "skipLibCheck": true,
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "esModuleInterop": true,
+    "forceConsistentCasingInFileNames": true,
+    "baseUrl": ".",
+    "paths": {
+      "@/*": ["./src/*"],
+      "@registry/*": ["../registry/*"]
+    }
+  },
+  "include": [
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    "../registry/components/**/*.ts",
+    "../registry/components/**/*.tsx",
+    "../registry/templates/**/*.ts",
+    "../registry/templates/**/*.tsx"
+  ],
+  "exclude": [
+    "node_modules",
+    "dist",
+    "../registry/components/**/JS-TW/**",
+    "../registry/components/**/JS-CSS/**"
+  ]
+}
