@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T12:48:06.739Z",
+  "updatedAt": "2026-12-27T14:58:07.920Z",
   "entries": [
     {
       "slug": "kestrel-telemetry",
@@ -40,6 +40,22 @@
       "status": "approved",
       "reason": "Offline 2-pass smoke verified (Pass 1 + Pass 2 + WebP previews; Step 3 Vision requires GEMINI_API_KEY).",
       "processedAt": "2026-12-27T12:48:06.734Z"
+    },
+    {
+      "slug": "halcyon-acoustics",
+      "name": "Halcyon Acoustics",
+      "type": "template",
+      "tags": [
+        "Spatial Audio",
+        "Hardware Synthesis",
+        "Modular Architecture",
+        "Liquid Glass"
+      ],
+      "sourceUrl": null,
+      "repo": null,
+      "path": null,
+      "status": "pr-opened",
+      "processedAt": "2026-12-27T14:58:07.919Z"
     }
   ]
 }

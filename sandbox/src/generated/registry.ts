@@ -54,6 +54,18 @@ export const SANDBOX_COMPONENTS: SandboxComponentEntry[] = [
 
 export const SANDBOX_TEMPLATES: SandboxTemplateEntry[] = [
   {
+    slug: "halcyon-acoustics",
+    displayName: "Halcyon Acoustics",
+    style: "Midnight Cobalt studio hardware page for modular spatial audio synthesizers with optical 1px rim framing",
+    description: "Modular spatial audio synthesizers crafted with precision engineering and optical 1px specular framing for immersive acoustic design.",
+    license: "MIT",
+    dependencies: ["motion","lucide-react","ogl"],
+    usedComponents: ["aurora-caustics"],
+    sections: ["BentoFeatures","Footer","Hero","InteractiveShowcase","LogoStrip","Navbar","Pricing"],
+    bundleKB: 99.71,
+    loadTemplate: () => import("@registry/templates/halcyon-acoustics/TemplatePage") as Promise<{ default: ComponentType }>,
+  },
+  {
     slug: "kestrel-telemetry",
     displayName: "Kestrel Telemetry",
     style: "Dark atmospheric edge inference & WebGL shader observability platform",

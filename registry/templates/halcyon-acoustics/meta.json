@@ -1,0 +1,34 @@
+{
+  "slug": "halcyon-acoustics",
+  "displayName": "Halcyon Acoustics",
+  "style": "Midnight Cobalt studio hardware page for modular spatial audio synthesizers with optical 1px rim framing",
+  "description": "Modular spatial audio synthesizers crafted with precision engineering and optical 1px specular framing for immersive acoustic design.",
+  "tags": [
+    "Spatial Audio",
+    "Hardware Synthesis",
+    "Modular Architecture",
+    "Liquid Glass"
+  ],
+  "dependencies": [
+    "motion",
+    "lucide-react",
+    "ogl"
+  ],
+  "license": "MIT",
+  "attribution": null,
+  "sourceUrl": null,
+  "usedComponents": [
+    "aurora-caustics"
+  ],
+  "sections": [
+    "Navbar",
+    "Hero",
+    "LogoStrip",
+    "BentoFeatures",
+    "InteractiveShowcase",
+    "Pricing",
+    "Footer"
+  ],
+  "bundleKB": 99.71,
+  "createdAt": "2026-12-27T14:57:44.843Z"
+}

@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T12:49:58.566Z",
+  "updatedAt": "2026-12-27T14:58:07.913Z",
   "components": [
     {
       "slug": "aurora-caustics",
@@ -86,6 +86,47 @@
     }
   ],
   "templates": [
+    {
+      "slug": "halcyon-acoustics",
+      "folderName": "halcyon-acoustics",
+      "displayName": "Halcyon Acoustics",
+      "style": "Midnight Cobalt studio hardware page for modular spatial audio synthesizers with optical 1px rim framing",
+      "description": "Modular spatial audio synthesizers crafted with precision engineering and optical 1px specular framing for immersive acoustic design.",
+      "tags": [
+        "Spatial Audio",
+        "Hardware Synthesis",
+        "Modular Architecture",
+        "Liquid Glass"
+      ],
+      "dependencies": [
+        "motion",
+        "lucide-react",
+        "ogl"
+      ],
+      "license": "MIT",
+      "sourceUrl": null,
+      "usedComponents": [
+        "aurora-caustics"
+      ],
+      "sections": [
+        "BentoFeatures",
+        "Footer",
+        "Hero",
+        "InteractiveShowcase",
+        "LogoStrip",
+        "Navbar",
+        "Pricing"
+      ],
+      "bundleKB": 99.71,
+      "hasZip": false,
+      "hasXray": true,
+      "hasPrompt": true,
+      "previews": [
+        "registry/previews/halcyon-acoustics/desktop.webp",
+        "registry/previews/halcyon-acoustics/mobile.webp"
+      ],
+      "entryPath": "registry/templates/halcyon-acoustics/TemplatePage.tsx"
+    },
     {
       "slug": "kestrel-telemetry",
       "folderName": "kestrel-telemetry",
