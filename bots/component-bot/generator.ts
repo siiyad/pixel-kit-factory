@@ -24,6 +24,7 @@ import {
   runStep1StaticGate,
   toKebabSlug,
   toPascalCase,
+  validateAndFixLucideImports,
   validateStudioName,
   verifyRepoLicense,
   writeFileAtomic,
@@ -69,12 +70,57 @@ export interface ComponentBotOutcome {
   status: 'published' | 'dry-run' | 'skipped-duplicate' | 'rejected-license' | 'rejected-name' | 'discarded-quality';
   slug: string;
   displayName: string;
+  license?: AllowedLicense;
+  origin?: 'mit-import' | 'original-create' | 'offline-smoke';
+  pass1Providers?: string[];
+  pass2Providers?: string[];
+  step1Passed?: boolean;
+  step2Passed?: boolean;
+  repairPasses?: number;
   reason?: string;
   prUrl?: string;
   draftFilePath?: string;
   visionScore?: number;
   pass1Passed?: boolean;
   pass2Completed?: boolean;
+}
+
+/**
+ * Deterministically rewrites common hallucinated relative import paths in `demo.tsx`
+ * (e.g., `./DriftMarquee`, `./bento-layout`, `../TS-TW/DriftMarquee`) to `./TS-TW/<pascalName>`.
+ */
+export function normalizeComponentDemoImport(demoCode: string, pascalName: string): string {
+  const slug = toKebabSlug(pascalName);
+  const expected = `./TS-TW/${pascalName}`;
+  const candidateTargets = new Set([
+    `./${pascalName}`,
+    `./${pascalName}.tsx`,
+    `./${pascalName}.ts`,
+    `./${slug}`,
+    `./${slug}.tsx`,
+    `./${slug}.ts`,
+    `./${pascalName.toLowerCase()}`,
+    `./${pascalName.toLowerCase()}.tsx`,
+    `./TS-TW/${pascalName}.tsx`,
+    `./TS-TW/${slug}`,
+    `./TS-TW/${slug}.tsx`,
+    `../TS-TW/${pascalName}`,
+    `../TS-TW/${pascalName}.tsx`,
+    `./components/${pascalName}`,
+    `./components/${slug}`,
+  ]);
+  const lowerTargets = new Set([...candidateTargets].map((t) => t.toLowerCase()));
+
+  return demoCode.replace(
+    /(from\s*)(['"])(\.[^'"]+)\2/g,
+    (fullMatch, prefix: string, quote: string, spec: string) => {
+      if (spec === expected) return fullMatch;
+      if (lowerTargets.has(spec.toLowerCase())) {
+        return `${prefix}${quote}${expected}${quote}`;
+      }
+      return fullMatch;
+    },
+  );
 }
 
 /**
@@ -157,45 +203,75 @@ function writePass1Artifacts(params: {
     licenseUrl?: string;
     notice?: string;
   } | null;
-}): number {
+  repoRoot?: string;
+}): { bundleKB: number; fixedCore: ComponentPass1Payload } {
   const { componentDir, pascalName, core } = params;
+  const tsFix = validateAndFixLucideImports(core.tsTwCode, { repoRoot: params.repoRoot });
+  const demoNormalized = normalizeComponentDemoImport(core.demoCode, pascalName);
+  const demoFix = validateAndFixLucideImports(demoNormalized, { repoRoot: params.repoRoot });
+
+  if (tsFix.modified) {
+    logger.info(
+      `Fixed invalid lucide-react import(s) in TS-TW/${pascalName}.tsx: ${tsFix.replacements.map((r) => `${r.from} -> ${r.to}`).join(', ')}`,
+    );
+  }
+  if (demoNormalized !== core.demoCode) {
+    logger.info(`Normalized demo.tsx import path to ./TS-TW/${pascalName}`);
+  }
+  if (demoFix.modified) {
+    logger.info(
+      `Fixed invalid lucide-react import(s) in demo.tsx: ${demoFix.replacements.map((r) => `${r.from} -> ${r.to}`).join(', ')}`,
+    );
+  }
+
+  const fixedCore: ComponentPass1Payload = {
+    ...core,
+    tsTwCode: tsFix.code,
+    demoCode: demoFix.code,
+  };
+
   fs.mkdirSync(path.join(componentDir, 'TS-TW'), { recursive: true });
-  writeFileAtomic(path.join(componentDir, 'TS-TW', `${pascalName}.tsx`), ensureTrailingNewline(core.tsTwCode));
-  writeFileAtomic(path.join(componentDir, 'demo.tsx'), ensureTrailingNewline(core.demoCode));
+  writeFileAtomic(path.join(componentDir, 'TS-TW', `${pascalName}.tsx`), ensureTrailingNewline(fixedCore.tsTwCode));
+  writeFileAtomic(path.join(componentDir, 'demo.tsx'), ensureTrailingNewline(fixedCore.demoCode));
 
   const bundleKB = computeDirectoryKB(path.join(componentDir, 'TS-TW'));
   const meta = ComponentMetaSchema.parse({
-    slug: toKebabSlug(core.slug),
-    displayName: core.displayName,
+    slug: toKebabSlug(fixedCore.slug),
+    displayName: fixedCore.displayName,
     category: params.category,
-    description: core.description,
-    tags: core.tags,
-    dependencies: core.dependencies,
+    description: fixedCore.description,
+    tags: fixedCore.tags,
+    dependencies: fixedCore.dependencies,
     license: params.license,
     attribution: params.attribution,
     sourceUrl: params.sourceUrl,
-    propsSchema: core.propsSchema,
+    propsSchema: fixedCore.propsSchema,
     bundleKB,
     createdAt: new Date().toISOString(),
   });
   writeJsonAtomic(path.join(componentDir, 'meta.json'), meta);
-  return bundleKB;
+  return { bundleKB, fixedCore };
 }
 
 function writePass2Artifacts(params: {
   componentDir: string;
   pascalName: string;
   packaged: ComponentPass2Payload;
+  repoRoot?: string;
 }): void {
   const { componentDir, pascalName, packaged } = params;
+  const jsTwCode = validateAndFixLucideImports(packaged.jsTwCode, { repoRoot: params.repoRoot }).code;
+  const tsCssCode = validateAndFixLucideImports(packaged.tsCssCode, { repoRoot: params.repoRoot }).code;
+  const jsCssCode = validateAndFixLucideImports(packaged.jsCssCode, { repoRoot: params.repoRoot }).code;
+
   fs.mkdirSync(path.join(componentDir, 'JS-TW'), { recursive: true });
   fs.mkdirSync(path.join(componentDir, 'TS-CSS'), { recursive: true });
   fs.mkdirSync(path.join(componentDir, 'JS-CSS'), { recursive: true });
 
-  writeFileAtomic(path.join(componentDir, 'JS-TW', `${pascalName}.jsx`), ensureTrailingNewline(packaged.jsTwCode));
-  writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.tsx`), ensureTrailingNewline(packaged.tsCssCode));
+  writeFileAtomic(path.join(componentDir, 'JS-TW', `${pascalName}.jsx`), ensureTrailingNewline(jsTwCode));
+  writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.tsx`), ensureTrailingNewline(tsCssCode));
   writeFileAtomic(path.join(componentDir, 'TS-CSS', `${pascalName}.css`), ensureTrailingNewline(packaged.tsCssStyles));
-  writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.jsx`), ensureTrailingNewline(packaged.jsCssCode));
+  writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.jsx`), ensureTrailingNewline(jsCssCode));
   writeFileAtomic(path.join(componentDir, 'JS-CSS', `${pascalName}.css`), ensureTrailingNewline(packaged.jsCssStyles));
   writeFileAtomic(path.join(componentDir, 'prompt.md'), ensureTrailingNewline(packaged.promptMd));
 }
@@ -246,7 +322,8 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           license: 'MIT',
           sourceUrl: null,
           attribution: null,
-        });
+          repoRoot: job.repoRoot,
+        }).bundleKB;
         const step1 = runStep1StaticGate({
           repoRoot: job.repoRoot,
           targetType: 'component',
@@ -294,6 +371,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           componentDir,
           pascalName: fixture.pascalName,
           packaged,
+          repoRoot: job.repoRoot,
         });
         return packaged;
       },
@@ -347,6 +425,13 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       status: 'dry-run',
       slug: fixture.slug,
       displayName: fixture.meta.displayName,
+      license: 'MIT',
+      origin: 'offline-smoke',
+      pass1Providers: ['offline-fixture'],
+      pass2Providers: ['offline-fixture'],
+      step1Passed: true,
+      step2Passed: true,
+      repairPasses: 0,
       pass1Passed: true,
       pass2Completed: true,
       reason: `2-pass smoke passed (variance ${metrics.variancePercent}%, t100->t900 ${metrics.t100ToT900DiffPercent}%, t900->hover ${metrics.t900ToHoverDiffPercent}%, slider ${metrics.propChangeDiffPercent ?? 'n/a'}%, webp=${previews.length}). Step 3 Vision requires GEMINI_API_KEY.`,
@@ -415,6 +500,9 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     licenseUrl?: string;
     notice?: string;
   } | null = null;
+  const origin: 'mit-import' | 'original-create' = job.mode === 'mit' ? 'mit-import' : 'original-create';
+  const pass1Providers = new Set<string>();
+  const pass2Providers = new Set<string>();
   let initialCore: ComponentPass1Payload;
 
   if (job.mode === 'mit') {
@@ -440,6 +528,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
         status: 'rejected-license',
         slug: candidateSlug,
         displayName: candidateName,
+        origin,
         reason: licenseRes.reason,
       };
     }
@@ -469,6 +558,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       },
       ComponentPass1PayloadSchema,
     );
+    pass1Providers.add(`${res.provider}:${res.model}`);
     initialCore = res.data;
   } else {
     if (!job.concept) {
@@ -495,6 +585,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       },
       ComponentPass1PayloadSchema,
     );
+    pass1Providers.add(`${res.provider}:${res.model}`);
     initialCore = res.data;
   }
 
@@ -509,6 +600,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       pascalName,
       sourceUrl,
       `Naming policy rejection: ${nameValidation.reasons.join(' ')}`,
+      { license: verifiedLicense, origin, pass1Providers: [...pass1Providers], pass2Providers: [...pass2Providers] },
     );
   }
   initialCore = { ...initialCore, slug };
@@ -518,6 +610,9 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
 
   const runState: {
     lastStep1Notes: string[];
+    step1Passed: boolean;
+    step2Passed: boolean;
+    latestFixedCore: ComponentPass1Payload | null;
     lastStep2Metrics: {
       variancePercent: number;
       t100ToT900DiffPercent: number;
@@ -530,6 +625,9 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     bundleKB: number;
   } = {
     lastStep1Notes: [],
+    step1Passed: false,
+    step2Passed: false,
+    latestFixedCore: null,
     lastStep2Metrics: null,
     lastVisionVerdict: null,
     bundleKB: 0,
@@ -542,7 +640,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     maxRetries: config.maxRetriesPerItem,
     initialCore,
     runPass1Checks: async (core) => {
-      runState.bundleKB = writePass1Artifacts({
+      const written = writePass1Artifacts({
         componentDir,
         pascalName,
         core,
@@ -550,7 +648,10 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
         license: verifiedLicense,
         sourceUrl,
         attribution,
+        repoRoot: job.repoRoot,
       });
+      runState.bundleKB = written.bundleKB;
+      runState.latestFixedCore = written.fixedCore;
 
       const step1 = runStep1StaticGate({
         repoRoot: job.repoRoot,
@@ -560,6 +661,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
         componentSpec: { pascalName, category: job.category, pass: 1 },
       });
       runState.lastStep1Notes = step1.notes;
+      runState.step1Passed = step1.passed;
       if (!step1.passed) {
         return {
           ok: false,
@@ -576,6 +678,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
         outputDir: previewTmpDir,
       });
       runState.lastStep2Metrics = step2.metrics;
+      runState.step2Passed = step2.passed;
       if (!step2.passed) {
         return {
           ok: false,
@@ -617,15 +720,16 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       return { ok: true };
     },
     repairCore: async (core, reason, fixInstructions) => {
+      const sourceCore = runState.latestFixedCore ?? core;
       const repair = await router.generateJson(
         {
           systemPrompt: COMPONENT_ARCHITECT_SYSTEM,
           userPrompt: buildPass1RepairPrompt({
             displayName: pascalName,
             category: job.category,
-            tsTwCode: core.tsTwCode,
-            demoCode: core.demoCode,
-            propsSchemaJson: JSON.stringify(core.propsSchema),
+            tsTwCode: sourceCore.tsTwCode,
+            demoCode: sourceCore.demoCode,
+            propsSchemaJson: JSON.stringify(sourceCore.propsSchema),
             defectReport: reason,
             fixInstructions,
           }),
@@ -634,9 +738,11 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
         },
         ComponentPass1PayloadSchema,
       );
+      pass1Providers.add(`${repair.provider}:${repair.model}`);
       return { ...repair.data, slug };
     },
     runPass2Package: async (verifiedCore) => {
+      const fixedCore = runState.latestFixedCore ?? verifiedCore;
       logger.info(`Pass 1 verified for "${slug}" — starting Pass 2 packaging (variants + A-to-Z prompt.md)`);
       const packRes = await router.generateJson(
         {
@@ -645,21 +751,23 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
             displayName: pascalName,
             slug,
             category: job.category,
-            description: verifiedCore.description,
-            dependencies: verifiedCore.dependencies,
+            description: fixedCore.description,
+            dependencies: fixedCore.dependencies,
             license: verifiedLicense,
-            propsSchemaJson: JSON.stringify(verifiedCore.propsSchema),
-            tsTwCode: verifiedCore.tsTwCode,
+            propsSchemaJson: JSON.stringify(fixedCore.propsSchema),
+            tsTwCode: fixedCore.tsTwCode,
           }),
           reasoningEffort: 'medium',
           maxTokens: PASS2_MAX_TOKENS,
         },
         ComponentPass2PayloadSchema,
       );
+      pass2Providers.add(`${packRes.provider}:${packRes.model}`);
       writePass2Artifacts({
         componentDir,
         pascalName,
         packaged: packRes.data,
+        repoRoot: job.repoRoot,
       });
       return packRes.data;
     },
@@ -681,10 +789,19 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
   if (!flow.ok || !runState.lastVisionVerdict || !runState.lastStep2Metrics) {
     fs.rmSync(componentDir, { recursive: true, force: true });
     const reason = flow.ok ? 'Verification ended without passing verdict.' : flow.reason;
-    return discardCandidate(job, slug, initialCore.displayName, sourceUrl, reason);
+    return discardCandidate(job, slug, initialCore.displayName, sourceUrl, reason, {
+      license: verifiedLicense,
+      origin,
+      pass1Providers: [...pass1Providers],
+      pass2Providers: [...pass2Providers],
+      step1Passed: runState.step1Passed,
+      step2Passed: runState.step2Passed,
+      visionScore: runState.lastVisionVerdict?.overallScore,
+      repairPasses: flow.repairPasses,
+    });
   }
 
-  const verifiedCore: ComponentPass1Payload = flow.core;
+  const verifiedCore: ComponentPass1Payload = runState.latestFixedCore ?? flow.core;
   const finalVision: VisionVerdict = runState.lastVisionVerdict;
   const finalMetrics = runState.lastStep2Metrics;
   const { bundleKB, lastStep1Notes } = runState;
@@ -766,6 +883,13 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
     status: prResult.published ? 'published' : 'dry-run',
     slug,
     displayName: verifiedCore.displayName,
+    license: verifiedLicense,
+    origin,
+    pass1Providers: [...pass1Providers],
+    pass2Providers: [...pass2Providers],
+    step1Passed: true,
+    step2Passed: true,
+    repairPasses: flow.repairPasses,
     prUrl: prResult.prUrl,
     draftFilePath: prResult.draftFilePath,
     visionScore: finalVision.overallScore,
@@ -787,6 +911,16 @@ function discardCandidate(
   displayName: string,
   sourceUrl: string | null,
   reason: string,
+  meta?: {
+    license?: AllowedLicense;
+    origin?: 'mit-import' | 'original-create';
+    pass1Providers?: string[];
+    pass2Providers?: string[];
+    step1Passed?: boolean;
+    step2Passed?: boolean;
+    visionScore?: number;
+    repairPasses?: number;
+  },
 ): ComponentBotOutcome {
   logger.warn(`DISCARDING component "${slug}": ${reason}`);
   appendProcessedSource(job.repoRoot, {
@@ -802,5 +936,20 @@ function discardCandidate(
     reason,
     processedAt: new Date().toISOString(),
   });
-  return { status: 'discarded-quality', slug, displayName, reason, pass1Passed: false, pass2Completed: false };
+  return {
+    status: 'discarded-quality',
+    slug,
+    displayName,
+    license: meta?.license,
+    origin: meta?.origin,
+    pass1Providers: meta?.pass1Providers,
+    pass2Providers: meta?.pass2Providers,
+    step1Passed: meta?.step1Passed,
+    step2Passed: meta?.step2Passed,
+    visionScore: meta?.visionScore,
+    repairPasses: meta?.repairPasses,
+    reason,
+    pass1Passed: false,
+    pass2Completed: false,
+  };
 }

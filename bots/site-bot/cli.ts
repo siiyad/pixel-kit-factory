@@ -2,12 +2,32 @@ import fs from 'node:fs';
 import path from 'node:path';
 import {
   LlmRouter,
+  appendGitHubStepSummary,
   createLogger,
+  formatStepSummaryMarkdown,
   getRepoRoot,
   loadRuntimeConfig,
   parseCliArgs,
 } from '../shared/index.js';
-import { runSiteJob } from './generator.js';
+import { runSiteJob, type SiteBotOutcome } from './generator.js';
+
+function outcomeToSummaryRow(outcome: SiteBotOutcome) {
+  return {
+    candidate: outcome.displayName,
+    slug: outcome.slug,
+    licenseOrigin: `${outcome.license ?? '—'} / ${outcome.origin ?? '—'}`,
+    pass1Providers: outcome.pass1Providers?.join(', ') || '—',
+    pass2Providers: outcome.pass2Providers?.join(', ') || '—',
+    step1Result: outcome.step1Passed === undefined ? '—' : outcome.step1Passed ? 'PASS' : 'FAIL',
+    step2Result: outcome.step2Passed === undefined ? '—' : outcome.step2Passed ? 'PASS' : 'FAIL',
+    visionScore: outcome.visionScore !== undefined ? `${outcome.visionScore}/10` : '—',
+    outcome:
+      outcome.prUrl ??
+      (outcome.status === 'published' || outcome.status === 'dry-run'
+        ? `${outcome.status}${outcome.draftFilePath ? ` (${outcome.draftFilePath})` : ''}`
+        : `${outcome.status}: ${(outcome.reason ?? 'no reason').slice(0, 240)}`),
+  };
+}
 
 const logger = createLogger('site-bot:cli');
 
@@ -69,7 +89,20 @@ async function main(): Promise<void> {
         builtCount++;
       }
     }
+    appendGitHubStepSummary(
+      formatStepSummaryMarkdown({
+        title: 'Site Factory Run Summary',
+        builtCount,
+        llmCallsUsed: router.getCallsUsed(),
+        maxLlmCalls: config.maxLlmCallsPerRun,
+        rows: results.map(outcomeToSummaryRow),
+      }),
+    );
     console.log(JSON.stringify({ builtCount, llmCallsUsed: router.getCallsUsed(), results }, null, 2));
+    if (builtCount === 0) {
+      console.log('::warning::Site Factory completed with 0 Draft PRs opened. See Step Summary for exact discard reasons.');
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -88,7 +121,20 @@ async function main(): Promise<void> {
       router,
       repoRoot,
     });
+    appendGitHubStepSummary(
+      formatStepSummaryMarkdown({
+        title: 'Site Factory Run Summary',
+        builtCount: outcome.status === 'published' || outcome.status === 'dry-run' ? 1 : 0,
+        llmCallsUsed: router.getCallsUsed(),
+        maxLlmCalls: config.maxLlmCallsPerRun,
+        rows: [outcomeToSummaryRow(outcome)],
+      }),
+    );
     console.log(JSON.stringify(outcome, null, 2));
+    if (outcome.status === 'discarded-quality' || outcome.status === 'rejected-license') {
+      console.log(`::warning::Site template "${outcome.slug}" ended with ${outcome.status}: ${(outcome.reason ?? '').slice(0, 240)}`);
+      process.exitCode = 1;
+    }
     return;
   }
 
@@ -108,7 +154,20 @@ async function main(): Promise<void> {
       router,
       repoRoot,
     });
+    appendGitHubStepSummary(
+      formatStepSummaryMarkdown({
+        title: 'Site Factory Run Summary',
+        builtCount: outcome.status === 'published' || outcome.status === 'dry-run' ? 1 : 0,
+        llmCallsUsed: router.getCallsUsed(),
+        maxLlmCalls: config.maxLlmCallsPerRun,
+        rows: [outcomeToSummaryRow(outcome)],
+      }),
+    );
     console.log(JSON.stringify(outcome, null, 2));
+    if (outcome.status === 'discarded-quality' || outcome.status === 'rejected-license') {
+      console.log(`::warning::Site template "${outcome.slug}" ended with ${outcome.status}: ${(outcome.reason ?? '').slice(0, 240)}`);
+      process.exitCode = 1;
+    }
     return;
   }
 

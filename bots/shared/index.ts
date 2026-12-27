@@ -14,3 +14,5 @@ export * from './playwright-harness.js';
 export * from './vision-judge.js';
 export * from './pr-publisher.js';
 export * from './pipeline-helpers.js';
+export * from './lucide-validator.js';
+export * from './step-summary.js';

@@ -77,7 +77,7 @@ jobs:
       GEMINI_VISION_FALLBACK: ${{ vars.GEMINI_VISION_FALLBACK || '' }}
       GEMINI_USE_VERTEX: ${{ vars.GEMINI_USE_VERTEX || 'false' }}
       LIVE_REGISTRY_URL: ${{ vars.LIVE_REGISTRY_URL }}
-      MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '25' }}
+      MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '30' }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
 

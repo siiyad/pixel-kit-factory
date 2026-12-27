@@ -203,7 +203,7 @@ export const PixelKitPrMetaSchema = z.object({
     }),
     step3VisionScore: z.number().min(1).max(10),
     step3Subscores: VisionSubscoresSchema,
-    repairPasses: z.number().int().min(0).max(2),
+    repairPasses: z.number().int().min(0).max(6),
   }),
   dependencies: z.array(z.string()),
   bundleKB: z.number().nonnegative(),

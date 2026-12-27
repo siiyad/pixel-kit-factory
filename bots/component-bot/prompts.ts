@@ -21,6 +21,13 @@ NON-NEGOTIABLE ENGINEERING STANDARDS:
    - Do NOT import clsx or tailwind-merge — use plain template literals for className.
    - Zero unused imports or variables.
    - Every interactive control must have visible :focus-visible outline and proper ARIA attributes.
+   - LUCIDE-REACT & REACT 19 ICON RULES (MANDATORY):
+     * NEVER import removed brand/social icons from \`lucide-react\`: \`Github\`, \`Twitter\`, \`Linkedin\`, \`Facebook\`, \`Instagram\`, \`Youtube\`, \`Slack\`, \`Discord\`, \`Twitch\`, \`Gitlab\`, \`Figma\`, \`Dribbble\`, \`Chrome\`, \`Codepen\`, \`Codesandbox\`. For brand marks, write clean inline \`<svg>\`; for UI icons, use verified exports like \`Globe\`, \`Code2\`, \`Terminal\`, \`ArrowUpRight\`, \`Share2\`, \`Mail\`, \`ArrowRight\`, \`Layers\`, \`Check\`.
+     * When passing icon components as props, ALWAYS use \`import type { LucideIcon } from 'lucide-react'\` (or \`React.ElementType\`) — NEVER custom \`ComponentType<{ 'aria-hidden'?: string }>\` (breaks React 19 \`Booleanish\`).
+   - MOTION/REACT v15 TYPING RULE:
+     * NEVER spread \`React.ButtonHTMLAttributes\` / \`React.HTMLAttributes\` directly onto \`motion.button\` / \`motion.div\` (its \`children\` conflicts with \`MotionValue\`). Use \`HTMLMotionProps<'button'>\` (from \`motion/react\`) OR explicitly destructure props like \`{ children, onClick, className, disabled, type, 'aria-label': ariaLabel }\` instead of raw \`{...props}\`.
+   - HOVER & VISUAL CRAFT:
+     * Every interactive component MUST exhibit a clearly visible hover & pointer response (border specular rim brightening, subtle scale/lift transform, pointer-tracked radial sheen/glow on Midnight Cobalt \`#060913\` or Glacier Mist \`#F2F5F8\`, optical 1px rim \`border-white/15\` + \`shadow-[inset_0_1px_0_rgba(255,255,255,0.22)]\`) so Playwright \`t900 -> hover\` diff exceeds 1.5% and Vision scores >= 8.5/10.
 3. Return STRICT JSON ONLY (no markdown prose outside JSON).`;
 
 export function buildPass1CreatePrompt(params: {
@@ -48,7 +55,7 @@ Produce STRICT JSON with these exact keys:
   "tags": ["tag1", "tag2", "tag3", "tag4"],
   "dependencies": ["exact-npm-packages-needed-besides-react"],
   "tsTwCode": "Complete self-contained TS + Tailwind v4 React 19 component exporting named + default export. Accepts typed optional props matching propsSchema.",
-  "demoCode": "Complete demo.tsx importing from './TS-TW/<DisplayName>'. Render on Midnight Cobalt (${MIDNIGHT_COBALT.bg} / ${MIDNIGHT_COBALT.accent}) or Glacier Mist (#F2F5F8 / #0D9488) with curved squircle radii (rounded-[24px]) and 1px optical rim. Forward incoming props into the component and export default.",
+  "demoCode": "Complete demo.tsx MUST import from exact path './TS-TW/<DisplayName>' (never './<DisplayName>' or './<slug>'). Render on Midnight Cobalt (${MIDNIGHT_COBALT.bg} / ${MIDNIGHT_COBALT.accent}) or Glacier Mist (#F2F5F8 / #0D9488) with curved squircle radii (rounded-[24px]) and 1px optical rim. Forward incoming props into the component and export default.",
   "propsSchema": [
     { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.2, "max": 3, "step": 0.1 }
     // Recommend 3 to 5 real interactive controls (min 2, max 6). Every control MUST visibly update the rendered canvas/DOM!
@@ -90,7 +97,7 @@ Produce STRICT JSON with exact keys:
   "tags": ["tag1", "tag2", "tag3", "tag4"],
   "dependencies": ["npm-deps-excluding-react"],
   "tsTwCode": "Upgraded TS + Tailwind v4 component with named + default export.",
-  "demoCode": "demo.tsx rendering on Midnight Cobalt or Glacier Mist forwarding props.",
+  "demoCode": "demo.tsx MUST import from exact path './TS-TW/<DisplayName>' (never './<DisplayName>' or './<slug>'), rendering on Midnight Cobalt or Glacier Mist forwarding props.",
   "propsSchema": [
     { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.2, "max": 3, "step": 0.1 }
     // Recommend 3 to 5 real interactive controls (min 2, max 6).

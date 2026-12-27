@@ -32,6 +32,11 @@ STRICT ENGINEERING & ANTI-SLOP RULES:
 - NO fake customer counts, fake star counts, sparkle badges, fabricated quotes/testimonials, or lorem ipsum copy. Label real open standards/stack layers cleanly in LogoStrip.
 - Ensure every section is responsive from 390px mobile to 1440px+ desktop with overflow-x-clip safety and minmax(0, 1fr) grid tracks.
 - Every interactive control must have crisp :focus-visible styling and accessible ARIA labels.
+- LUCIDE-REACT & REACT 19 ICON RULES (MANDATORY):
+  * NEVER import removed brand/social icons from \`lucide-react\`: \`Github\`, \`Twitter\`, \`Linkedin\`, \`Facebook\`, \`Instagram\`, \`Youtube\`, \`Slack\`, \`Discord\`, \`Twitch\`, \`Gitlab\`, \`Figma\`, \`Dribbble\`, \`Chrome\`, \`Codepen\`, \`Codesandbox\`. For brand marks, render crisp inline \`<svg>\` marks; for UI icons, use verified exports like \`Globe\`, \`Code2\`, \`Terminal\`, \`ArrowUpRight\`, \`Share2\`, \`Mail\`, \`ArrowRight\`, \`Layers\`, \`Check\`.
+  * For icon component props or icon fields in data arrays, ALWAYS use \`import type { LucideIcon } from 'lucide-react'\` (or \`React.ElementType\`) — NEVER custom \`ComponentType<{ 'aria-hidden'?: string }>\` (breaks React 19 \`Booleanish\`).
+- MOTION/REACT v15 TYPING RULE:
+  * NEVER spread \`React.ButtonHTMLAttributes\` / \`React.HTMLAttributes\` directly onto \`motion.button\` / \`motion.div\` (conflicts with \`MotionValue\`). Use \`HTMLMotionProps<'...'>\` or pass explicit props instead of raw \`{...props}\`.
 - Return STRICT JSON ONLY.`;
 
 export function buildSitePlanPrompt(params: {

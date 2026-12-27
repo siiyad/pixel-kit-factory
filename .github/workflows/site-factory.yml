@@ -6,13 +6,31 @@ on:
     - cron: '0 6 * * 0'
   workflow_dispatch:
     inputs:
+      mode:
+        description: 'Execution mode'
+        required: false
+        type: choice
+        default: discover
+        options:
+          - discover
+          - create
+          - mit-import
+      limit:
+        description: 'Max templates to build in discover mode (default 1)'
+        required: false
+        type: string
+        default: '1'
       name:
-        description: 'Template slug (e.g., halcyon-acoustics)'
-        required: true
+        description: 'Template slug (for create/mit-import mode, e.g., halcyon-acoustics)'
+        required: false
         type: string
       style:
-        description: 'Aesthetic direction & industry description'
-        required: true
+        description: 'Aesthetic direction & industry description (for create mode)'
+        required: false
+        type: string
+      repo:
+        description: 'GitHub owner/repo (for mit-import mode)'
+        required: false
         type: string
       ref_url:
         description: 'Optional public inspiration URL (metadata only, zero code scraped)'
@@ -48,7 +66,7 @@ jobs:
       GEMINI_VISION_FALLBACK: ${{ vars.GEMINI_VISION_FALLBACK || '' }}
       GEMINI_USE_VERTEX: ${{ vars.GEMINI_USE_VERTEX || 'false' }}
       LIVE_REGISTRY_URL: ${{ vars.LIVE_REGISTRY_URL }}
-      MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '25' }}
+      MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '45' }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
       GITHUB_REPOSITORY: ${{ github.repository }}
 
@@ -77,19 +95,31 @@ jobs:
 
       - name: Run site-bot
         env:
+          INPUT_MODE: ${{ inputs.mode || 'discover' }}
+          INPUT_LIMIT: ${{ inputs.limit || '1' }}
           INPUT_NAME: ${{ inputs.name }}
           INPUT_STYLE: ${{ inputs.style }}
+          INPUT_REPO: ${{ inputs.repo }}
           INPUT_REF_URL: ${{ inputs.ref_url }}
         run: |
           set -euo pipefail
-          if [[ -n "$INPUT_NAME" && -n "$INPUT_STYLE" ]]; then
-            ARGS=(--name "$INPUT_NAME" --style "$INPUT_STYLE")
+          if [[ "$INPUT_MODE" == "create" || ( -n "$INPUT_NAME" && -n "$INPUT_STYLE" && "$INPUT_MODE" != "mit-import" ) ]]; then
+            ARGS=(--mode create --name "$INPUT_NAME" --style "$INPUT_STYLE")
             if [[ -n "$INPUT_REF_URL" ]]; then
               ARGS+=(--ref "$INPUT_REF_URL")
             fi
             npm run bot:site -- "${ARGS[@]}"
+          elif [[ "$INPUT_MODE" == "mit-import" ]]; then
+            ARGS=(--mode mit-import --repo "$INPUT_REPO")
+            if [[ -n "$INPUT_NAME" ]]; then
+              ARGS+=(--name "$INPUT_NAME")
+            fi
+            if [[ -n "$INPUT_STYLE" ]]; then
+              ARGS+=(--style "$INPUT_STYLE")
+            fi
+            npm run bot:site -- "${ARGS[@]}"
           else
-            npm run bot:site -- --mode discover --limit 1
+            npm run bot:site -- --mode discover --limit "$INPUT_LIMIT"
           fi
 
       - name: Upload Playwright screenshots & starter archive
