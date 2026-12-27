@@ -57,6 +57,7 @@ export interface RuntimeConfig {
   deepseekBaseUrl?: string;
   deepseekModel: string;
   geminiApiKey?: string;
+  geminiTextPrimary?: string;
   geminiTextModel: string;
   geminiVisionModel: string;
   geminiVisionPrimary: string;
@@ -121,6 +122,7 @@ export function loadRuntimeConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): R
     deepseekBaseUrl: env.DEEPSEEK_BASE_URL?.trim().replace(/\/+$/, '') || (deepseekApiKey ? 'https://api.deepseek.com/v1' : undefined),
     deepseekModel: env.DEEPSEEK_MODEL?.trim() || 'deepseek-chat',
     geminiApiKey,
+    geminiTextPrimary: env.GEMINI_TEXT_PRIMARY?.trim() || 'gemini-3-flash-preview',
     geminiTextModel: env.GEMINI_TEXT_MODEL?.trim() || 'gemini-3.5-flash-lite',
     geminiVisionModel: env.GEMINI_VISION_MODEL?.trim() || 'gemini-3.5-flash-lite',
     geminiVisionPrimary:
@@ -129,7 +131,7 @@ export function loadRuntimeConfig(overrides: Partial<NodeJS.ProcessEnv> = {}): R
       'gemini-3.5-flash-lite',
     geminiVisionFallback: env.GEMINI_VISION_FALLBACK?.trim() || undefined,
     geminiUseVertex: parseTriMode(env.GEMINI_USE_VERTEX, 'false'),
-    llmTimeoutMs: parsePositiveInt(env.LLM_TIMEOUT_MS, 90_000),
+    llmTimeoutMs: parsePositiveInt(env.LLM_TIMEOUT_MS, 45_000),
     visionTimeoutMs: parsePositiveInt(env.VISION_TIMEOUT_MS, 45_000),
     nvidiaRpmLimit: Math.min(parsePositiveInt(env.NVIDIA_RPM_LIMIT, 12), 12),
     maxLlmCallsPerRun: parsePositiveInt(env.MAX_LLM_CALLS_PER_RUN, 25),

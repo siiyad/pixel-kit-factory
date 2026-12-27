@@ -2,7 +2,7 @@ import { GoogleGenAI } from '@google/genai';
 import type { ZodType } from 'zod';
 import { CooldownLedger, isCooldownTriggerStatus } from './cooldown-ledger.js';
 import { loadRuntimeConfig, type RuntimeConfig } from './env.js';
-import { parseAndValidateJson } from './json-repair.js';
+import { parseAndValidateJson, JsonSchemaValidationError } from './json-repair.js';
 import { createLogger } from './logger.js';
 import { TokenBucketRateLimiter } from './rate-limiter.js';
 
@@ -21,7 +21,14 @@ export interface TextGenerationRequest {
 
 export interface TextGenerationResult {
   text: string;
-  provider: 'nvidia-primary' | 'groq' | 'tokenrouter' | 'nvidia-fallback' | 'deepseek' | 'gemini-text';
+  provider:
+    | 'gemini-text-primary'
+    | 'gemini-text-fallback'
+    | 'groq'
+    | 'tokenrouter'
+    | 'deepseek'
+    | 'nvidia-primary'
+    | 'nvidia-fallback';
   model: string;
   attemptCount: number;
 }
@@ -91,6 +98,38 @@ async function withHardTimeout<T>(
   } finally {
     if (timer) clearTimeout(timer);
   }
+}
+
+export const NVIDIA_MAX_TIMEOUT_MS = 45_000;
+export const GROQ_MAX_RETRY_WAIT_SECONDS = 30;
+export const GROQ_MAX_429_RETRIES = 2;
+export const GROQ_RETRY_PADDING_SECONDS = 1.5;
+
+export function parseGroqRetryWaitSeconds(
+  bodyText: string,
+  retryAfterHeader?: string | null,
+): number | null {
+  const bodyMatch = bodyText.match(/try again in\s+([0-9]+(?:\.[0-9]+)?)\s*(ms|s)\b/i);
+  if (bodyMatch?.[1]) {
+    const value = Number.parseFloat(bodyMatch[1]);
+    if (Number.isFinite(value) && value >= 0) {
+      return bodyMatch[2]?.toLowerCase() === 'ms' ? value / 1000 : value;
+    }
+  }
+
+  if (retryAfterHeader) {
+    const trimmed = retryAfterHeader.trim();
+    const numeric = Number.parseFloat(trimmed);
+    if (Number.isFinite(numeric) && numeric >= 0 && /^\d+(?:\.\d+)?$/.test(trimmed)) {
+      return numeric;
+    }
+    const dateMs = Date.parse(trimmed);
+    if (Number.isFinite(dateMs)) {
+      return Math.max(0, (dateMs - Date.now()) / 1000);
+    }
+  }
+
+  return null;
 }
 
 function isThinkingKwargsError(status: number, errorText: string): boolean {
@@ -176,7 +215,7 @@ export class LlmRouter {
     const apiKey = this.config.geminiApiKey;
     const makeStandard = () => ({
       mode: 'standard' as const,
-      client: new GoogleGenAI({ apiKey }),
+      client: new GoogleGenAI({ apiKey, httpOptions: { apiVersion: 'v1beta' } }),
     });
     const makeVertex = () => ({
       mode: 'vertex' as const,
@@ -197,13 +236,18 @@ export class LlmRouter {
     return [makeStandard(), makeVertex()];
   }
 
-  private shouldUseThinkingKwargs(model: string, requested: boolean): boolean {
-    if (!requested) return false;
-    if (this.config.nvidiaEnableThinking === 'false') return false;
-    if (this.modelsWithoutThinkingKwargs.has(model)) return false;
-    if (this.config.nvidiaEnableThinking === 'true') return true;
-    // In 'auto' mode, send thinking kwargs for Nemotron / DeepSeek-R1 / thinking models
-    return /nemotron|r1|thinking|reason/i.test(model);
+  private resolveThinkingMode(
+    model: string,
+    requested: boolean,
+    expectJson: boolean,
+  ): 'enabled' | 'disabled' | 'omit' {
+    if (!requested) return 'omit';
+    if (this.config.nvidiaEnableThinking === 'false') return 'omit';
+    if (this.modelsWithoutThinkingKwargs.has(model)) return 'omit';
+    // For structured JSON codegen, explicitly disable thinking so reasoning models populate message.content
+    if (expectJson) return 'disabled';
+    if (this.config.nvidiaEnableThinking === 'true') return 'enabled';
+    return /nemotron|r1|thinking|reason/i.test(model) ? 'enabled' : 'omit';
   }
 
   private async callOpenAiCompatible(params: {
@@ -219,14 +263,19 @@ export class LlmRouter {
     const isGroqTier =
       params.providerLabel === 'groq' ||
       (params.providerLabel === 'tokenrouter' && /groq|gpt-oss-120b/i.test(`${params.baseUrl} ${params.model}`));
+    const isNvidiaTier =
+      params.providerLabel === 'nvidia-primary' || params.providerLabel === 'nvidia-fallback';
     const maxTokens = isGroqTier
-      ? Math.min(params.request.maxTokens ?? 2400, 3600)
+      ? Math.min(params.request.maxTokens ?? 4096, 4096)
       : params.providerLabel === 'tokenrouter'
         ? Math.min(params.request.maxTokens ?? 4096, 4096)
         : (params.request.maxTokens ?? 4096);
+    const effectiveTimeoutMs = isNvidiaTier
+      ? Math.min(this.timeoutMs, NVIDIA_MAX_TIMEOUT_MS)
+      : this.timeoutMs;
 
     const sendOnce = async (
-      includeThinking: boolean,
+      thinkingMode: 'enabled' | 'disabled' | 'omit',
       includeJsonMode: boolean,
     ): Promise<{ ok: boolean; status: number; bodyText: string; retryAfter: string | null }> => {
       if (params.applyNvidiaLimiter) {
@@ -246,14 +295,16 @@ export class LlmRouter {
       if (includeJsonMode) {
         body.response_format = { type: 'json_object' };
       }
-      if (includeThinking) {
+      if (thinkingMode === 'enabled') {
         body.chat_template_kwargs = { enable_thinking: true };
         body.reasoning_effort = params.request.reasoningEffort ?? 'high';
+      } else if (thinkingMode === 'disabled') {
+        body.chat_template_kwargs = { enable_thinking: false };
       }
 
       return withHardTimeout(
         `${params.providerLabel} (${params.model})`,
-        this.timeoutMs,
+        effectiveTimeoutMs,
         async (signal) => {
           const response = await this.fetchFn(endpoint, {
             method: 'POST',
@@ -277,19 +328,45 @@ export class LlmRouter {
       );
     };
 
-    let useThinking = this.shouldUseThinkingKwargs(params.model, params.useNvidiaThinking);
+    let thinkingMode = this.resolveThinkingMode(
+      params.model,
+      params.useNvidiaThinking,
+      Boolean(params.request.expectJson),
+    );
     const useJsonMode =
       Boolean(params.request.expectJson) && !this.modelsWithoutJsonMode.has(params.model);
-    let response = await sendOnce(useThinking, useJsonMode);
+    let response = await sendOnce(thinkingMode, useJsonMode);
+
+    // Smart Groq 429 wait-and-retry (up to 2 retries when requested wait <= 30s)
+    if (isGroqTier) {
+      let groqRetries = 0;
+      while (!response.ok && response.status === 429 && groqRetries < GROQ_MAX_429_RETRIES) {
+        const waitSeconds = parseGroqRetryWaitSeconds(response.bodyText, response.retryAfter);
+        if (waitSeconds === null || waitSeconds > GROQ_MAX_RETRY_WAIT_SECONDS) {
+          break;
+        }
+        groqRetries += 1;
+        const sleepMs = Math.ceil((waitSeconds + GROQ_RETRY_PADDING_SECONDS) * 1000);
+        logger.warn(
+          `${params.providerLabel} (${params.model}) returned HTTP 429 (retry ${groqRetries}/${GROQ_MAX_429_RETRIES}); sleeping ${(sleepMs / 1000).toFixed(1)}s before retrying same provider.`,
+        );
+        await this.sleepFn(sleepMs);
+        response = await sendOnce(thinkingMode, useJsonMode);
+      }
+    }
 
     // Adaptive retry once without chat_template_kwargs if endpoint rejects unknown params (400/422)
-    if (!response.ok && useThinking && isThinkingKwargsError(response.status, response.bodyText)) {
+    if (
+      !response.ok &&
+      thinkingMode !== 'omit' &&
+      isThinkingKwargsError(response.status, response.bodyText)
+    ) {
       logger.warn(
         `${params.providerLabel} (${params.model}) rejected thinking kwargs (HTTP ${response.status}); retrying once without chat_template_kwargs and disabling for this model.`,
       );
       this.modelsWithoutThinkingKwargs.add(params.model);
-      useThinking = false;
-      response = await sendOnce(false, useJsonMode);
+      thinkingMode = 'omit';
+      response = await sendOnce('omit', useJsonMode);
     }
 
     // Adaptive retry once without response_format if endpoint rejects json_object mode
@@ -298,7 +375,7 @@ export class LlmRouter {
         `${params.providerLabel} (${params.model}) rejected response_format json_object (HTTP ${response.status}); retrying once without it.`,
       );
       this.modelsWithoutJsonMode.add(params.model);
-      response = await sendOnce(useThinking, false);
+      response = await sendOnce(thinkingMode, false);
     }
 
     if (!response.ok) {
@@ -343,54 +420,88 @@ export class LlmRouter {
     throw new Error(`${params.providerLabel} returned an empty message payload.`);
   }
 
-  private async callGeminiText(request: TextGenerationRequest): Promise<string> {
-    const candidates = this.getGeminiClientCandidates();
+  private async callGeminiWithBackoff(params: {
+    model: string;
+    labelPrefix: string;
+    timeoutMs: number;
+    parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }>;
+    temperature: number;
+    maxOutputTokens: number;
+    responseMimeType?: 'application/json' | 'text/plain';
+  }): Promise<string> {
+    const backoffDelaysMs = [5_000, 15_000, 30_000];
+    const clients = this.getGeminiClientCandidates();
     let lastError: unknown;
 
-    for (const candidate of candidates) {
-      try {
-        const text = await withHardTimeout(
-          `gemini-text (${this.config.geminiTextModel}/${candidate.mode})`,
-          this.timeoutMs,
-          async (signal) => {
-            const response = await candidate.client.models.generateContent({
-              model: this.config.geminiTextModel,
-              contents: [
-                {
-                  role: 'user',
-                  parts: [{ text: `${request.systemPrompt}\n\n${request.userPrompt}` }],
+    for (const candidate of clients) {
+      for (let attempt = 0; attempt <= backoffDelaysMs.length; attempt++) {
+        try {
+          const text = await withHardTimeout(
+            `${params.labelPrefix} (${params.model}/${candidate.mode})`,
+            params.timeoutMs,
+            async (signal) => {
+              const response = await candidate.client.models.generateContent({
+                model: params.model,
+                contents: [{ role: 'user', parts: params.parts }],
+                config: {
+                  temperature: params.temperature,
+                  maxOutputTokens: params.maxOutputTokens,
+                  abortSignal: signal,
+                  ...(params.responseMimeType ? { responseMimeType: params.responseMimeType } : {}),
                 },
-              ],
-              config: {
-                temperature: request.temperature ?? 0.3,
-                maxOutputTokens: Math.max(request.maxTokens ?? 8192, 16384),
-                abortSignal: signal,
-                ...(request.expectJson ? { responseMimeType: 'application/json' } : {}),
-              },
-            });
-            return response.text?.trim() ?? '';
-          },
-        );
-        if (!text) {
-          throw new Error(`gemini-text (${candidate.mode}) returned an empty response.`);
-        }
-        this.preferredGeminiVertex = candidate.mode === 'vertex';
-        return text;
-      } catch (err) {
-        lastError = err;
-        const msg = err instanceof Error ? err.message : String(err);
-        if (candidates.length > 1) {
-          logger.warn(`Gemini ${candidate.mode} mode failed (${msg.slice(0, 160)}); trying alternate SDK mode.`);
+              });
+              return response.text?.trim() ?? '';
+            },
+          );
+          if (!text) {
+            throw new Error(
+              `${params.labelPrefix} model "${params.model}" (${candidate.mode}) returned an empty response.`,
+            );
+          }
+          this.preferredGeminiVertex = candidate.mode === 'vertex';
+          return text;
+        } catch (err) {
+          lastError = err;
+          if (attempt < backoffDelaysMs.length && this.isOverloadOrRateLimitError(err)) {
+            const waitMs = backoffDelaysMs[attempt]!;
+            logger.warn(
+              `${params.labelPrefix} "${params.model}" returned 429/503 (attempt ${attempt + 1}/${backoffDelaysMs.length + 1}); backing off ${waitMs / 1000}s`,
+            );
+            await this.sleepFn(waitMs);
+            continue;
+          }
+          if (clients.length > 1) {
+            const msg = err instanceof Error ? err.message : String(err);
+            logger.warn(
+              `Gemini ${candidate.mode} mode failed (${msg.slice(0, 160)}); trying alternate SDK mode.`,
+            );
+          }
+          break;
         }
       }
     }
 
-    throw lastError instanceof Error ? lastError : new Error(String(lastError));
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`${params.labelPrefix} model "${params.model}" failed.`);
+  }
+
+  private async callGeminiText(model: string, request: TextGenerationRequest): Promise<string> {
+    return this.callGeminiWithBackoff({
+      model,
+      labelPrefix: 'gemini-text',
+      timeoutMs: this.timeoutMs,
+      parts: [{ text: `${request.systemPrompt}\n\n${request.userPrompt}` }],
+      temperature: request.temperature ?? 0.3,
+      maxOutputTokens: Math.max(request.maxTokens ?? 8192, 16384),
+      responseMimeType: request.expectJson ? 'application/json' : undefined,
+    });
   }
 
   public async generateText(
     request: TextGenerationRequest,
     skipProviders: Set<TextGenerationResult['provider']> = new Set(),
+    options?: { onlyProvider?: TextGenerationResult['provider'] },
   ): Promise<TextGenerationResult> {
     const chain: Array<{
       provider: TextGenerationResult['provider'];
@@ -399,6 +510,7 @@ export class LlmRouter {
     }> = [];
 
     const isAvailable = (providerKey: TextGenerationResult['provider']): boolean => {
+      if (options?.onlyProvider && options.onlyProvider !== providerKey) return false;
       if (skipProviders.has(providerKey)) return false;
       if (this.cooldownLedger?.isCoolingDown(providerKey)) {
         const remMin = Math.ceil(this.cooldownLedger.getRemainingMs(providerKey) / 60000);
@@ -408,29 +520,36 @@ export class LlmRouter {
       return true;
     };
 
-    // Tier A: NVIDIA NIM Primary
+    const geminiPrimary = this.config.geminiTextPrimary?.trim() || 'gemini-3-flash-preview';
+    const geminiFallback = this.config.geminiTextModel?.trim() || 'gemini-3.5-flash-lite';
+
+    // Tier 1: Gemini Primary Text -> Fallback Text (fast, high-quality, GEMINI_USE_VERTEX=false)
     if (
-      isAvailable('nvidia-primary') &&
-      this.config.nvidiaApiKey &&
-      !this.disabledModels.has(`nvidia-primary:${this.config.nvidiaPrimaryModel}`)
+      isAvailable('gemini-text-primary') &&
+      (this.config.geminiApiKey || this.geminiClientOverride) &&
+      !this.disabledModels.has(`gemini-text-primary:${geminiPrimary}`)
     ) {
       chain.push({
-        provider: 'nvidia-primary',
-        model: this.config.nvidiaPrimaryModel,
-        execute: () =>
-          this.callOpenAiCompatible({
-            providerLabel: 'nvidia-primary',
-            baseUrl: this.config.nvidiaBaseUrl,
-            apiKey: this.config.nvidiaApiKey!,
-            model: this.config.nvidiaPrimaryModel,
-            request,
-            useNvidiaThinking: true,
-            applyNvidiaLimiter: true,
-          }),
+        provider: 'gemini-text-primary',
+        model: geminiPrimary,
+        execute: () => this.callGeminiText(geminiPrimary, request),
       });
     }
 
-    // Tier B0: Groq (single canonical key, capped under 8k TPM)
+    if (
+      isAvailable('gemini-text-fallback') &&
+      (this.config.geminiApiKey || this.geminiClientOverride) &&
+      geminiFallback !== geminiPrimary &&
+      !this.disabledModels.has(`gemini-text-fallback:${geminiFallback}`)
+    ) {
+      chain.push({
+        provider: 'gemini-text-fallback',
+        model: geminiFallback,
+        execute: () => this.callGeminiText(geminiFallback, request),
+      });
+    }
+
+    // Tier 2: Groq / TokenRouter (fast openai/gpt-oss-120b, max_tokens: 4096)
     if (
       isAvailable('groq') &&
       this.config.groqApiKey &&
@@ -452,7 +571,6 @@ export class LlmRouter {
       });
     }
 
-    // Tier B1: TokenRouter / Groq (optional — skipped when unset, cooling down, or after HTTP 401)
     if (
       isAvailable('tokenrouter') &&
       this.config.tokenRouterBaseUrl &&
@@ -476,7 +594,7 @@ export class LlmRouter {
       });
     }
 
-    // Tier B1b: Optional DeepSeek key (local home-IP worker)
+    // Tier 2b: Optional DeepSeek key (local home-IP worker)
     if (
       isAvailable('deepseek') &&
       this.config.deepseekApiKey &&
@@ -499,7 +617,28 @@ export class LlmRouter {
       });
     }
 
-    // Tier B2: NVIDIA NIM Secondary Coder
+    // Tier 3: NVIDIA NIM (45s cap, enable_thinking: false for structured JSON)
+    if (
+      isAvailable('nvidia-primary') &&
+      this.config.nvidiaApiKey &&
+      !this.disabledModels.has(`nvidia-primary:${this.config.nvidiaPrimaryModel}`)
+    ) {
+      chain.push({
+        provider: 'nvidia-primary',
+        model: this.config.nvidiaPrimaryModel,
+        execute: () =>
+          this.callOpenAiCompatible({
+            providerLabel: 'nvidia-primary',
+            baseUrl: this.config.nvidiaBaseUrl,
+            apiKey: this.config.nvidiaApiKey!,
+            model: this.config.nvidiaPrimaryModel,
+            request,
+            useNvidiaThinking: true,
+            applyNvidiaLimiter: true,
+          }),
+      });
+    }
+
     if (
       isAvailable('nvidia-fallback') &&
       this.config.nvidiaApiKey &&
@@ -516,22 +655,9 @@ export class LlmRouter {
             apiKey: this.config.nvidiaApiKey!,
             model: this.config.nvidiaFallbackModel,
             request,
-            useNvidiaThinking: false,
+            useNvidiaThinking: true,
             applyNvidiaLimiter: true,
           }),
-      });
-    }
-
-    // Tier B3: Gemini Text Fallback
-    if (
-      isAvailable('gemini-text') &&
-      (this.config.geminiApiKey || this.geminiClientOverride) &&
-      !this.disabledModels.has(`gemini-text:${this.config.geminiTextModel}`)
-    ) {
-      chain.push({
-        provider: 'gemini-text',
-        model: this.config.geminiTextModel,
-        execute: () => this.callGeminiText(request),
       });
     }
 
@@ -602,9 +728,10 @@ export class LlmRouter {
     model: string;
   }> {
     const skipped = new Set<TextGenerationResult['provider']>();
+    const schemaRepaired = new Set<TextGenerationResult['provider']>();
     let lastError: unknown;
 
-    for (let attempt = 0; attempt < 4; attempt++) {
+    for (let attempt = 0; attempt < 7; attempt++) {
       const result = await this.generateText(
         {
           ...request,
@@ -617,11 +744,42 @@ export class LlmRouter {
         return { data, provider: result.provider, model: result.model };
       } catch (err) {
         lastError = err;
+
+        // Same-provider targeted schema repair retry (1 attempt) for valid JSON that failed Zod
+        if (err instanceof JsonSchemaValidationError && !schemaRepaired.has(result.provider)) {
+          schemaRepaired.add(result.provider);
+          logger.warn(
+            `Schema mismatch from ${result.provider} (${result.model}); sending 1 targeted repair retry to the same provider.`,
+            { issue: err.issueSummary.slice(0, 220) },
+          );
+          try {
+            const repairRes = await this.generateText(
+              {
+                ...request,
+                expectJson: true,
+                userPrompt: `${request.userPrompt}\n\nPREVIOUS JSON FAILED SCHEMA VALIDATION:\n${err.issueSummary}\n\nPREVIOUS OUTPUT:\n${result.text.slice(0, 12_000)}\n\nReturn the COMPLETE corrected JSON object fixing every schema error above. Output strict JSON only.`,
+              },
+              skipped,
+              { onlyProvider: result.provider },
+            );
+            const repairedData = parseAndValidateJson(repairRes.text, schema);
+            return { data: repairedData, provider: repairRes.provider, model: repairRes.model };
+          } catch (repairErr) {
+            if (repairErr instanceof LlmBudgetExceededError) throw repairErr;
+            lastError = repairErr;
+            logger.warn(
+              `Same-provider schema repair failed on ${result.provider}; failing over to next provider.`,
+              { message: repairErr instanceof Error ? repairErr.message.slice(0, 180) : String(repairErr) },
+            );
+          }
+        } else {
+          logger.warn(
+            `Invalid/malformed JSON from ${result.provider} (${result.model}); failing over to next provider.`,
+            { message: err instanceof Error ? err.message.slice(0, 180) : String(err) },
+          );
+        }
+
         skipped.add(result.provider);
-        logger.warn(
-          `Invalid/malformed JSON from ${result.provider} (${result.model}); failing over to next provider.`,
-          { message: err instanceof Error ? err.message.slice(0, 180) : String(err) },
-        );
       }
     }
 
@@ -639,66 +797,23 @@ export class LlmRouter {
     model: string,
     request: VisionRequest,
   ): Promise<string> {
-    const backoffDelaysMs = [5_000, 15_000, 30_000];
-    const clients = this.getGeminiClientCandidates();
-    let lastError: unknown;
-
-    for (const candidate of clients) {
-      for (let attempt = 0; attempt <= backoffDelaysMs.length; attempt++) {
-        try {
-          const text = await withHardTimeout(
-            `gemini-vision (${model}/${candidate.mode})`,
-            this.visionTimeoutMs,
-            async (signal) => {
-              const response = await candidate.client.models.generateContent({
-                model,
-                contents: [
-                  {
-                    role: 'user',
-                    parts: [
-                      { text: `${request.systemPrompt}\n\n${request.userPrompt}` },
-                      ...request.images.map((img) => ({
-                        inlineData: {
-                          mimeType: img.mimeType,
-                          data: img.base64Data,
-                        },
-                      })),
-                    ],
-                  },
-                ],
-                config: {
-                  temperature: 0.15,
-                  maxOutputTokens: 2048,
-                  abortSignal: signal,
-                  ...(request.responseMimeType ? { responseMimeType: request.responseMimeType } : {}),
-                },
-              });
-              return response.text?.trim() ?? '';
-            },
-          );
-          if (!text) {
-            throw new Error(`Gemini vision model "${model}" (${candidate.mode}) returned an empty response.`);
-          }
-          this.preferredGeminiVertex = candidate.mode === 'vertex';
-          return text;
-        } catch (err) {
-          lastError = err;
-          if (attempt < backoffDelaysMs.length && this.isOverloadOrRateLimitError(err)) {
-            const waitMs = backoffDelaysMs[attempt]!;
-            logger.warn(
-              `Gemini vision "${model}" returned 429/503 (attempt ${attempt + 1}/${backoffDelaysMs.length + 1}); backing off ${waitMs / 1000}s`,
-            );
-            await this.sleepFn(waitMs);
-            continue;
-          }
-          break;
-        }
-      }
-    }
-
-    throw lastError instanceof Error
-      ? lastError
-      : new Error(`Gemini vision model "${model}" failed.`);
+    return this.callGeminiWithBackoff({
+      model,
+      labelPrefix: 'gemini-vision',
+      timeoutMs: this.visionTimeoutMs,
+      parts: [
+        { text: `${request.systemPrompt}\n\n${request.userPrompt}` },
+        ...request.images.map((img) => ({
+          inlineData: {
+            mimeType: img.mimeType,
+            data: img.base64Data,
+          },
+        })),
+      ],
+      temperature: 0.15,
+      maxOutputTokens: 2048,
+      responseMimeType: request.responseMimeType,
+    });
   }
 
   private async callNvidiaVision(request: VisionRequest): Promise<string> {

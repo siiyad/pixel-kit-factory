@@ -82,14 +82,14 @@ describe('cooldown-ledger', () => {
 
     const fetchMock = vi
       .fn<typeof fetch>()
-      // Call 1: nvidia-primary -> 429 (enters cooldown), falls over to groq -> 200
+      // Call 1: groq -> 429 (unparseable wait, enters cooldown), falls over to nvidia-primary -> 200
       .mockResolvedValueOnce(new Response('rate limited', { status: 429 }))
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ choices: [{ message: { content: 'groq ok 1' } }] }), { status: 200 }),
+        new Response(JSON.stringify({ choices: [{ message: { content: 'nvidia ok 1' } }] }), { status: 200 }),
       )
-      // Call 2: nvidia-primary is SKIPPED directly -> groq -> 200
+      // Call 2: groq is SKIPPED directly -> nvidia-primary -> 200
       .mockResolvedValueOnce(
-        new Response(JSON.stringify({ choices: [{ message: { content: 'groq ok 2' } }] }), { status: 200 }),
+        new Response(JSON.stringify({ choices: [{ message: { content: 'nvidia ok 2' } }] }), { status: 200 }),
       );
 
     const router = new LlmRouter({
@@ -99,12 +99,12 @@ describe('cooldown-ledger', () => {
       rateLimiter: new TokenBucketRateLimiter({ rpm: 120, minJitterMs: 0, maxJitterMs: 0 }),
     });
 
-    const r1 = await router.generateText({ systemPrompt: 's', userPrompt: 'u', maxTokens: 1800 });
-    expect(r1.provider).toBe('groq');
-    expect(ledger.isCoolingDown('nvidia-primary')).toBe(true);
+    const r1 = await router.generateText({ systemPrompt: 's', userPrompt: 'u', maxTokens: 4096 });
+    expect(r1.provider).toBe('nvidia-primary');
+    expect(ledger.isCoolingDown('groq')).toBe(true);
 
-    const r2 = await router.generateText({ systemPrompt: 's', userPrompt: 'u', maxTokens: 1800 });
-    expect(r2.provider).toBe('groq');
+    const r2 = await router.generateText({ systemPrompt: 's', userPrompt: 'u', maxTokens: 4096 });
+    expect(r2.provider).toBe('nvidia-primary');
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 });

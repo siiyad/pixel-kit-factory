@@ -221,7 +221,7 @@ export const ComponentPass1PayloadSchema = z.object({
   dependencies: z.array(z.string()),
   tsTwCode: z.string().min(120),
   demoCode: z.string().min(80),
-  propsSchema: z.array(PropControlSchema).min(4).max(6),
+  propsSchema: z.array(PropControlSchema).min(2).max(6),
 });
 export type ComponentPass1Payload = z.infer<typeof ComponentPass1PayloadSchema>;
 

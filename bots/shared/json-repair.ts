@@ -191,6 +191,15 @@ export function parseJsonWithRepair(rawText: string): unknown {
   }
 }
 
+export class JsonSchemaValidationError extends Error {
+  public readonly issueSummary: string;
+  constructor(issueSummary: string) {
+    super(`JSON schema validation failed: ${issueSummary}`);
+    this.name = 'JsonSchemaValidationError';
+    this.issueSummary = issueSummary;
+  }
+}
+
 export function parseAndValidateJson<T>(rawText: string, schema: ZodType<T>): T {
   const parsed = parseJsonWithRepair(rawText);
   const result = schema.safeParse(parsed);
@@ -198,7 +207,7 @@ export function parseAndValidateJson<T>(rawText: string, schema: ZodType<T>): T 
     const summary = result.error.issues
       .map((issue) => `${issue.path.join('.') || '<root>'}: ${issue.message}`)
       .join('; ');
-    throw new Error(`JSON schema validation failed: ${summary}`);
+    throw new JsonSchemaValidationError(summary);
   }
   return result.data;
 }

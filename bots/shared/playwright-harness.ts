@@ -263,9 +263,54 @@ export async function runComponentPlaywrightGate(params: {
     const browser = await launchBrowser();
     try {
       const targetUrl = `${baseUrl}/sandbox/component/${encodeURIComponent(params.category)}/${encodeURIComponent(params.slug)}`;
+      const captureUrl = `${targetUrl}?capture=1`;
       logger.info(`Verifying component at ${targetUrl}`);
 
-      // Desktop 1280x800
+      // Desktop 1280x800 — clean full-bleed capture mode (?capture=1) for WebP thumbnails (no baked-in toolbar)
+      const captureCtx = await browser.newContext({
+        viewport: { width: 1280, height: 800 },
+        deviceScaleFactor: 1,
+        reducedMotion: 'no-preference',
+      });
+      const capturePage = await captureCtx.newPage();
+      attachErrorListeners(capturePage, consoleErrors, pageErrors);
+
+      await capturePage.goto(captureUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });
+      await capturePage.waitForSelector('[data-testid="sandbox-stage"]', { timeout: 15_000 });
+
+      // Wait briefly for lazy chunk mount
+      await capturePage.waitForFunction(
+        () => {
+          const stage = document.querySelector('[data-testid="sandbox-stage"]');
+          if (!stage) return false;
+          const text = stage.textContent ?? '';
+          return !text.includes('Loading component stage...');
+        },
+        { timeout: 15_000 },
+      );
+
+      await capturePage.waitForTimeout(100);
+      await capturePage.screenshot({ path: t100Path, animations: 'allow' });
+
+      await capturePage.waitForTimeout(800);
+      await capturePage.screenshot({ path: t900Path, animations: 'allow' });
+
+      // Smooth synthetic mouse sweep + click across canvas/stage
+      const captureStageLocator = capturePage.locator('[data-testid="sandbox-stage"]');
+      const box = await captureStageLocator.boundingBox();
+      if (!box || box.width < 100 || box.height < 100) {
+        errors.push(`Stage bounding box is collapsed or missing: ${JSON.stringify(box)}`);
+      } else {
+        await capturePage.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.35, { steps: 10 });
+        await capturePage.waitForTimeout(140);
+        await capturePage.mouse.move(box.x + box.width * 0.72, box.y + box.height * 0.58, { steps: 14 });
+        await capturePage.mouse.click(box.x + box.width * 0.54, box.y + box.height * 0.48);
+        await capturePage.waitForTimeout(260);
+      }
+      await capturePage.screenshot({ path: hoverPath, animations: 'allow' });
+      await captureCtx.close();
+
+      // Desktop 1280x800 — full interactive mode (toolbar + Props controls visible) for slider test
       const desktopCtx = await browser.newContext({
         viewport: { width: 1280, height: 800 },
         deviceScaleFactor: 1,
@@ -277,7 +322,6 @@ export async function runComponentPlaywrightGate(params: {
       await page.goto(targetUrl, { waitUntil: 'domcontentloaded', timeout: 20_000 });
       await page.waitForSelector('[data-testid="sandbox-stage"]', { timeout: 15_000 });
 
-      // Wait briefly for lazy chunk mount
       await page.waitForFunction(
         () => {
           const stage = document.querySelector('[data-testid="sandbox-stage"]');
@@ -288,25 +332,8 @@ export async function runComponentPlaywrightGate(params: {
         { timeout: 15_000 },
       );
 
-      await page.waitForTimeout(100);
-      await page.screenshot({ path: t100Path, animations: 'allow' });
-
-      await page.waitForTimeout(800);
-      await page.screenshot({ path: t900Path, animations: 'allow' });
-
-      // Smooth synthetic mouse sweep + click across canvas/stage
+      await page.waitForTimeout(250);
       const stageLocator = page.locator('[data-testid="sandbox-stage"]');
-      const box = await stageLocator.boundingBox();
-      if (!box || box.width < 100 || box.height < 100) {
-        errors.push(`Stage bounding box is collapsed or missing: ${JSON.stringify(box)}`);
-      } else {
-        await page.mouse.move(box.x + box.width * 0.25, box.y + box.height * 0.35, { steps: 10 });
-        await page.waitForTimeout(140);
-        await page.mouse.move(box.x + box.width * 0.72, box.y + box.height * 0.58, { steps: 14 });
-        await page.mouse.click(box.x + box.width * 0.54, box.y + box.height * 0.48);
-        await page.waitForTimeout(260);
-      }
-      await page.screenshot({ path: hoverPath, animations: 'allow' });
 
       // Interactive props slider-change check (proves changing props visibly updates the stage canvas/DOM)
       let propChangeDiffPercent: number | undefined;

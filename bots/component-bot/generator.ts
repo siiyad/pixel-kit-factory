@@ -46,7 +46,7 @@ import { getOfflineShaderFixture } from './offline-fixtures.js';
 
 const logger = createLogger('component-bot');
 
-export const PASS1_MAX_TOKENS = 1800;
+export const PASS1_MAX_TOKENS = 4096;
 export const PASS2_MAX_TOKENS = 4096;
 
 export interface ComponentBotJob {

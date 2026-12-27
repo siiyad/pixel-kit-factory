@@ -69,6 +69,7 @@ jobs:
       TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
       TOKENROUTER_MODEL: ${{ vars.TOKENROUTER_MODEL || 'openai/gpt-oss-120b' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+      GEMINI_TEXT_PRIMARY: ${{ vars.GEMINI_TEXT_PRIMARY || 'gemini-3-flash-preview' }}
       GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite' }}
       GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite' }}
       GEMINI_VISION_PRIMARY: ${{ vars.GEMINI_VISION_PRIMARY || 'gemini-3.5-flash-lite' }}

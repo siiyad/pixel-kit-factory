@@ -28,6 +28,10 @@ export function ComponentStage({ category, slug, onNavigate }: ComponentStagePro
     [category, slug],
   );
 
+  const isCaptureMode = useMemo(
+    () => new URLSearchParams(window.location.search).get('capture') === '1',
+    [],
+  );
   const [replayKey, setReplayKey] = useState(0);
   const [controlsOpen, setControlsOpen] = useState(false);
   const [propValues, setPropValues] = useState<Record<string, unknown>>(() =>
@@ -94,62 +98,64 @@ export function ComponentStage({ category, slug, onNavigate }: ComponentStagePro
       className="relative flex min-h-screen w-full flex-col"
       style={{ backgroundColor: 'var(--pk-bg)', color: 'var(--pk-ink)' }}
     >
-      <header
-        className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6"
-        style={{
-          borderColor: 'var(--pk-border)',
-          backgroundColor: 'rgba(6, 0, 16, 0.88)',
-          backdropFilter: 'blur(12px)',
-        }}
-      >
-        <div className="flex min-w-0 items-center gap-3">
-          <button
-            type="button"
-            className="pk-btn"
-            aria-label="Back to sandbox index"
-            onClick={() => onNavigate('/')}
-          >
-            <ArrowLeft size={14} aria-hidden="true" />
-          </button>
-          <div className="min-w-0">
-            <h1 className="font-display truncate text-base font-semibold sm:text-lg">
-              {entry.displayName}
-            </h1>
-            <p className="text-xs" style={{ color: 'var(--pk-ink-muted)' }}>
-              {entry.category} · {entry.license}
-            </p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <button
-            type="button"
-            className="pk-btn"
-            data-testid="replay-trigger"
-            onClick={() => setReplayKey((k) => k + 1)}
-          >
-            <RotateCcw size={14} aria-hidden="true" />
-            Replay
-          </button>
-          {entry.propsSchema.length > 0 && (
+      {!isCaptureMode && (
+        <header
+          className="sticky top-0 z-20 flex flex-wrap items-center justify-between gap-3 border-b px-4 py-3 sm:px-6"
+          style={{
+            borderColor: 'var(--pk-border)',
+            backgroundColor: 'rgba(6, 0, 16, 0.88)',
+            backdropFilter: 'blur(12px)',
+          }}
+        >
+          <div className="flex min-w-0 items-center gap-3">
             <button
               type="button"
               className="pk-btn"
-              aria-expanded={controlsOpen}
-              aria-controls="pk-props-panel"
-              onClick={() => setControlsOpen((open) => !open)}
+              aria-label="Back to sandbox index"
+              onClick={() => onNavigate('/')}
             >
-              <SlidersHorizontal size={14} aria-hidden="true" />
-              Props
+              <ArrowLeft size={14} aria-hidden="true" />
             </button>
-          )}
-        </div>
-      </header>
+            <div className="min-w-0">
+              <h1 className="font-display truncate text-base font-semibold sm:text-lg">
+                {entry.displayName}
+              </h1>
+              <p className="text-xs" style={{ color: 'var(--pk-ink-muted)' }}>
+                {entry.category} · {entry.license}
+              </p>
+            </div>
+          </div>
+
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              className="pk-btn"
+              data-testid="replay-trigger"
+              onClick={() => setReplayKey((k) => k + 1)}
+            >
+              <RotateCcw size={14} aria-hidden="true" />
+              Replay
+            </button>
+            {entry.propsSchema.length > 0 && (
+              <button
+                type="button"
+                className="pk-btn"
+                aria-expanded={controlsOpen}
+                aria-controls="pk-props-panel"
+                onClick={() => setControlsOpen((open) => !open)}
+              >
+                <SlidersHorizontal size={14} aria-hidden="true" />
+                Props
+              </button>
+            )}
+          </div>
+        </header>
+      )}
 
       <div className="relative flex flex-1 flex-col lg:flex-row">
         <main
           data-testid="sandbox-stage"
-          className="pk-checker-stage relative flex min-h-[calc(100vh-61px)] w-full flex-1 items-center justify-center overflow-hidden"
+          className={`pk-checker-stage relative flex ${isCaptureMode ? 'min-h-screen' : 'min-h-[calc(100vh-61px)]'} w-full flex-1 items-center justify-center overflow-hidden`}
         >
           {loadError ? (
             <div role="alert" className="p-6 text-sm" style={{ color: 'var(--pk-danger)' }}>
@@ -161,14 +167,14 @@ export function ComponentStage({ category, slug, onNavigate }: ComponentStagePro
             </div>
           ) : (
             <ErrorBoundary label={entryKey} key={replayKey}>
-              <div className="relative flex h-full min-h-[calc(100vh-61px)] w-full items-center justify-center">
+              <div className={`relative flex h-full ${isCaptureMode ? 'min-h-screen' : 'min-h-[calc(100vh-61px)]'} w-full items-center justify-center`}>
                 <LoadedDemo {...propValues} />
               </div>
             </ErrorBoundary>
           )}
         </main>
 
-        {controlsOpen && entry.propsSchema.length > 0 && (
+        {!isCaptureMode && controlsOpen && entry.propsSchema.length > 0 && (
           <aside
             id="pk-props-panel"
             aria-label="Live prop controls"

@@ -52,11 +52,20 @@ async function fetchModelIds(baseUrl: string, apiKey: string): Promise<string[]>
   });
 }
 
+const PREFERRED_NVIDIA_CODERS = [
+  'qwen/qwen4-35b-a3b',
+  'moonshotai/kimi-k3.1-pro',
+  'z-ai/glm-5.3-flash',
+];
+
 function scoreCoderModel(id: string): number {
   const lower = id.toLowerCase();
   if (/embed|rerank|guard|safety|whisper|audio|tts|ocr|parse|reward|translate|shield|neva|deplot|kosmos|paligemma|vila|pixtral|vision|vl\b|bge|e5-/.test(lower)) {
     return -1000;
   }
+  if (lower === 'qwen/qwen4-35b-a3b') return 140;
+  if (lower === 'moonshotai/kimi-k3.1-pro') return 135;
+  if (lower === 'z-ai/glm-5.3-flash') return 130;
   let score = 0;
   if (/qwen.*coder.*480|qwen3.*coder/.test(lower)) score += 95;
   else if (/qwen.*coder|codestral|devstral|starcoder/.test(lower)) score += 88;
@@ -171,12 +180,13 @@ async function probeNvidia(
     };
   }
 
-  const coderCandidates = [...catalog]
+  const prioritized = PREFERRED_NVIDIA_CODERS.filter((id) => catalog.includes(id));
+  const rankedCoders = [...catalog]
     .map((id) => ({ id, score: scoreCoderModel(id) }))
     .filter((x) => x.score > 0)
     .sort((a, b) => b.score - a.score)
-    .slice(0, 8)
     .map((x) => x.id);
+  const coderCandidates = [...new Set([...prioritized, ...rankedCoders])].slice(0, 8);
 
   const visionCandidates = [...new Set([
     ...catalog
@@ -262,7 +272,9 @@ async function pingGeminiModel(params: {
   const start = Date.now();
   try {
     const client = new GoogleGenAI(
-      params.vertexai ? { vertexai: true, apiKey: params.apiKey } : { apiKey: params.apiKey },
+      params.vertexai
+        ? { vertexai: true, apiKey: params.apiKey }
+        : { apiKey: params.apiKey, httpOptions: { apiVersion: 'v1beta' } },
     );
     const parts: Array<{ text: string } | { inlineData: { mimeType: string; data: string } }> = [
       { text: 'Reply with OK' },
@@ -296,10 +308,10 @@ async function probeGemini(apiKey: string | undefined): Promise<{
   }
 
   const preferredCandidates = [
+    'gemini-3-flash-preview',
     'gemini-3.5-flash-lite',
     'gemini-2.5-flash',
     'gemini-2.5-flash-lite',
-    'gemini-3-flash-preview',
     'gemini-3.1-flash-lite',
     'gemini-3.1-flash-lite-preview',
     'gemini-flash-latest',

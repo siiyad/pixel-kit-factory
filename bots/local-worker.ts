@@ -12,11 +12,12 @@ import { parseQueueIssueBody, type QueuePayload } from './scout.js';
 
 const logger = createLogger('local-worker');
 
-interface GitHubIssue {
+export interface GitHubIssue {
   number: number;
   title: string;
   body?: string | null;
   html_url: string;
+  pull_request?: unknown;
   labels?: Array<{ name?: string }>;
 }
 
@@ -46,10 +47,15 @@ async function ghRequest<T>(params: {
   return (await res.json()) as T;
 }
 
-async function fetchOldestReadyIssue(repo: string, token: string): Promise<{ issue: GitHubIssue; payload: QueuePayload } | null> {
+export async function fetchOldestReadyIssue(
+  repo: string,
+  token: string,
+  fetchFn?: typeof fetch,
+): Promise<{ issue: GitHubIssue; payload: QueuePayload } | null> {
   const url = `https://api.github.com/repos/${repo}/issues?state=open&labels=${encodeURIComponent('queue:ready')}&sort=created&direction=asc&per_page=10`;
-  const issues = await ghRequest<GitHubIssue[]>({ url, token });
+  const issues = await ghRequest<GitHubIssue[]>({ url, token, fetchFn });
   for (const issue of issues) {
+    if (issue.pull_request) continue;
     const payload = parseQueueIssueBody(issue.body);
     if (payload) {
       return { issue, payload };

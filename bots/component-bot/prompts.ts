@@ -33,7 +33,7 @@ export function buildPass1CreatePrompt(params: {
     ? `\nClean-room visual token spec (NO source code scraped — build 100% original code):\n- Theme hint: ${params.refMetrics.themeHint}\n- Dominant palette hex hints: ${params.refMetrics.dominantHexPalette.join(', ') || 'none'}\n- Font hints: ${params.refMetrics.fontHints.join(', ') || 'none'}\n`
     : '';
 
-  return `PASS 1 — CORE PROOF ONLY (keep response concise, <= 1,800 tokens).
+  return `PASS 1 — CORE PROOF ONLY (keep response concise, <= 4,096 tokens).
 Do NOT generate JS-TW, TS-CSS, JS-CSS, or prompt.md yet — those run in Pass 2 AFTER verification passes.
 
 Architect an original, flagship "${params.category}" component for Pixel-Kit's macOS Liquid Glass system.
@@ -51,7 +51,7 @@ Produce STRICT JSON with these exact keys:
   "demoCode": "Complete demo.tsx importing from './TS-TW/<DisplayName>'. Render on Midnight Cobalt (${MIDNIGHT_COBALT.bg} / ${MIDNIGHT_COBALT.accent}) or Glacier Mist (#F2F5F8 / #0D9488) with curved squircle radii (rounded-[24px]) and 1px optical rim. Forward incoming props into the component and export default.",
   "propsSchema": [
     { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.2, "max": 3, "step": 0.1 }
-    // Exactly 4 to 6 real interactive controls. Every control MUST visibly update the rendered canvas/DOM!
+    // Recommend 3 to 5 real interactive controls (min 2, max 6). Every control MUST visibly update the rendered canvas/DOM!
   ]
 }`;
 }
@@ -64,7 +64,7 @@ export function buildPass1MitAuditPrompt(params: {
   customName?: string;
   rawSource: string;
 }): string {
-  return `PASS 1 — CORE PROOF ONLY (keep response concise, <= 1,800 tokens).
+  return `PASS 1 — CORE PROOF ONLY (keep response concise, <= 4,096 tokens).
 Do NOT generate JS-TW, TS-CSS, JS-CSS, or prompt.md yet.
 
 Audit and upgrade this verified ${params.license}-licensed file from ${params.repo}/${params.filePath}.
@@ -93,7 +93,7 @@ Produce STRICT JSON with exact keys:
   "demoCode": "demo.tsx rendering on Midnight Cobalt or Glacier Mist forwarding props.",
   "propsSchema": [
     { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.2, "max": 3, "step": 0.1 }
-    // Exactly 4 to 6 real interactive controls.
+    // Recommend 3 to 5 real interactive controls (min 2, max 6).
   ]
 }`;
 }
@@ -111,7 +111,7 @@ export function buildPass1RepairPrompt(params: {
     ? `\nEXISTING propsSchema (reuse verbatim unless a fix requires changing a prop):\n${params.propsSchemaJson}\n`
     : '';
 
-  return `PASS 1 REPAIR required for "${params.displayName}" (${params.category}). Keep response concise (<= 1,800 tokens).
+  return `PASS 1 REPAIR required for "${params.displayName}" (${params.category}). Keep response concise (<= 4,096 tokens).
 
 DEFECTS DETECTED:
 ${params.defectReport}
@@ -141,7 +141,7 @@ Return STRICT JSON with exact keys:
   "demoCode": "Fixed complete demo.tsx importing from './TS-TW/${params.displayName}'.",
   "propsSchema": [
     { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.2, "max": 3, "step": 0.1 }
-    // Exactly 4 to 6 items; EVERY item MUST visibly update the rendered canvas/DOM!
+    // Recommend 3 to 5 items (min 2, max 6); EVERY item MUST visibly update the rendered canvas/DOM!
   ]
 }`;
 }

@@ -57,6 +57,8 @@ export interface SiteBotJob {
   config?: RuntimeConfig;
   router?: LlmRouter;
   repoRoot: string;
+  groqSectionDelayMs?: number;
+  sleepFn?: (ms: number) => Promise<void>;
 }
 
 export interface SiteBotOutcome {
@@ -391,7 +393,22 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
     { code: string; description: string; aiPrompt: string }
   >();
 
-  for (const sectionName of SITE_SECTIONS) {
+  const sleepFn = job.sleepFn ?? ((ms: number) => new Promise((resolve) => setTimeout(resolve, ms)));
+  const groqSectionDelayMs = job.groqSectionDelayMs ?? 10_000;
+  const isGroqProvider = (provider: string): boolean =>
+    provider === 'groq' ||
+    (provider === 'tokenrouter' &&
+      /groq|gpt-oss-120b/i.test(`${config.tokenRouterBaseUrl ?? ''} ${config.tokenRouterModel}`));
+
+  let lastSectionProvider: string | null = null;
+  for (let i = 0; i < SITE_SECTIONS.length; i++) {
+    const sectionName = SITE_SECTIONS[i]!;
+    if (i > 0 && lastSectionProvider && isGroqProvider(lastSectionProvider) && groqSectionDelayMs > 0) {
+      logger.info(
+        `Pacing Groq 8k TPM tier: waiting ${(groqSectionDelayMs / 1000).toFixed(1)}s before generating section "${sectionName}"...`,
+      );
+      await sleepFn(groqSectionDelayMs);
+    }
     const secRes = await router.generateJson(
       {
         systemPrompt: SITE_ARCHITECT_SYSTEM,
@@ -406,6 +423,7 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
       },
       SiteSectionPayloadSchema,
     );
+    lastSectionProvider = secRes.provider;
     sectionRecords.set(sectionName, secRes.data);
   }
 

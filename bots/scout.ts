@@ -65,7 +65,67 @@ interface GitHubIssue {
   number: number;
   title: string;
   body?: string | null;
+  pull_request?: unknown;
   labels?: Array<{ name?: string }>;
+}
+
+export const REQUIRED_QUEUE_LABELS: Array<{ name: string; color: string; description: string }> = [
+  { name: 'queue:ready', color: '0e8a16', description: 'Ready for local worker build' },
+  { name: 'queue:building', color: 'fbca04', description: 'Currently being built by local worker' },
+  { name: 'queue:failed', color: 'd93f0b', description: 'Local worker build failed' },
+  { name: 'ready-for-review', color: '1d76db', description: 'Draft PR passed all verification gates' },
+];
+
+export async function ensureQueueLabels(params: {
+  githubRepository: string;
+  githubToken: string;
+  fetchFn: typeof fetch;
+}): Promise<Set<string>> {
+  const fetchFn = params.fetchFn;
+  const headers = {
+    Accept: 'application/vnd.github+json',
+    Authorization: `Bearer ${params.githubToken}`,
+    'Content-Type': 'application/json',
+    'User-Agent': 'pixel-kit-factory-scout/1.0',
+  };
+
+  const existing = new Set<string>();
+  const listRes = await fetchFn(
+    `https://api.github.com/repos/${params.githubRepository}/labels?per_page=100`,
+    { headers, signal: AbortSignal.timeout(10_000) },
+  );
+  if (listRes.ok) {
+    const labels = (await listRes.json()) as Array<{ name?: string }>;
+    for (const lbl of labels) {
+      if (lbl.name) existing.add(lbl.name);
+    }
+  } else {
+    logger.warn(`Failed to list repository labels (HTTP ${listRes.status}).`);
+  }
+
+  for (const label of REQUIRED_QUEUE_LABELS) {
+    if (existing.has(label.name)) continue;
+    const createRes = await fetchFn(
+      `https://api.github.com/repos/${params.githubRepository}/labels`,
+      {
+        method: 'POST',
+        headers,
+        body: JSON.stringify(label),
+        signal: AbortSignal.timeout(10_000),
+      },
+    );
+    if (createRes.ok || createRes.status === 422) {
+      existing.add(label.name);
+      if (createRes.ok) {
+        logger.info(`Created missing GitHub label "${label.name}".`);
+      }
+    } else {
+      const txt = (await createRes.text()).slice(0, 200);
+      logger.warn(`Could not create GitHub label "${label.name}" (HTTP ${createRes.status}): ${txt}`);
+    }
+  }
+
+  return existing;
 }
 
 export function formatQueueIssueBody(payload: QueuePayload): string {
@@ -127,12 +187,12 @@ async function fetchOpenQueuedSlugs(params: {
   return slugs;
 }
 
-async function openQueueIssue(params: {
+export async function openQueueIssue(params: {
   githubRepository: string;
   githubToken: string;
   payload: QueuePayload;
   fetchFn: typeof fetch;
-}): Promise<{ number: number; html_url: string }> {
+}): Promise<{ number: number; html_url: string; labels?: Array<{ name?: string }> }> {
   const title = `[queue:${params.payload.kind}] ${params.payload.name}${params.payload.category ? ` (${params.payload.category})` : ''}`;
   const res = await params.fetchFn(`https://api.github.com/repos/${params.githubRepository}/issues`, {
     method: 'POST',
@@ -153,7 +213,14 @@ async function openQueueIssue(params: {
     const txt = (await res.text()).slice(0, 300);
     throw new Error(`Failed to open queue issue (HTTP ${res.status}): ${txt}`);
   }
-  return (await res.json()) as { number: number; html_url: string };
+  const created = (await res.json()) as { number: number; html_url: string; labels?: Array<{ name?: string }> };
+  const appliedLabels = (created.labels ?? []).map((l) => l.name).filter((n): n is string => Boolean(n));
+  if (!appliedLabels.includes('queue:ready')) {
+    logger.warn(
+      `Issue #${created.number} was created WITHOUT "queue:ready" label (got: [${appliedLabels.join(', ') || 'none'}]). GitHub likely stripped the label due to token permissions or missing label.`,
+    );
+  }
+  return created;
 }
 
 export async function runScout(options: {
@@ -170,6 +237,13 @@ export async function runScout(options: {
   const openedUrls: string[] = [];
 
   const canUseGitHub = Boolean(config.githubToken && config.githubRepository);
+  if (canUseGitHub && !options.dryRun) {
+    await ensureQueueLabels({
+      githubRepository: config.githubRepository!,
+      githubToken: config.githubToken!,
+      fetchFn,
+    });
+  }
   const existingQueueSlugs = canUseGitHub
     ? await fetchOpenQueuedSlugs({
         githubRepository: config.githubRepository!,
