@@ -85,7 +85,7 @@ export function scanComponentHygiene(params: {
 
     if (params.category === 'Backgrounds') {
       const checks: Array<[string, boolean]> = [
-        ['ogl import', /from\s+['"]ogl['"]/.test(source)],
+        ['ogl import', /from\s*['"]ogl['"]/.test(source)],
         ['uTime uniform', /\buTime\b/.test(source)],
         ['uResolution uniform', /\buResolution\b/.test(source)],
         ['uMouse uniform', /\buMouse\b/.test(source)],
@@ -100,7 +100,7 @@ export function scanComponentHygiene(params: {
       }
       notes.push('Verified OGL WebGL2 shader contract (uniforms, DPR cap, ResizeObserver, disposal).');
     } else if (params.category === 'Text') {
-      if (!/from\s+['"]gsap['"]|from\s+['"]@gsap\/react['"]/.test(source)) {
+      if (!/from\s*['"]gsap['"]|from\s*['"]@gsap\/react['"]/.test(source)) {
         errors.push('Text component must use gsap / @gsap/react for kinetic typography.');
       }
       if (!/prefers-reduced-motion/.test(source)) {
@@ -108,7 +108,7 @@ export function scanComponentHygiene(params: {
       }
       notes.push('Verified GSAP kinetic typography contract.');
     } else {
-      if (!/from\s+['"]motion\/react['"]|from\s+['"]gsap['"]|from\s+['"]@gsap\/react['"]/.test(source)) {
+      if (!/from\s*['"]motion\/react['"]|from\s*['"]gsap['"]|from\s*['"]@gsap\/react['"]/.test(source)) {
         errors.push(`${params.category} component must use motion/react or gsap for real physics/motion.`);
       }
       if (!/prefers-reduced-motion|useReducedMotion|MotionConfig/.test(source)) {

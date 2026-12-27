@@ -28,4 +28,19 @@ describe('json-repair', () => {
       /JSON schema validation failed/,
     );
   });
+
+  it('preserves valid JSON containing nested markdown code fences inside string fields', () => {
+    const raw = JSON.stringify({
+      slug: 'iridescent-ferrofluid',
+      promptMd: '# Install\n\n```bash\nnpm install ogl\n```\n\nDone.',
+    });
+    const schema = z.object({
+      slug: z.string(),
+      promptMd: z.string(),
+    });
+    const parsed = parseAndValidateJson(raw, schema);
+    expect(parsed.slug).toBe('iridescent-ferrofluid');
+    expect(parsed.promptMd).toContain('```bash');
+    expect(parsed.promptMd).toContain('npm install ogl');
+  });
 });

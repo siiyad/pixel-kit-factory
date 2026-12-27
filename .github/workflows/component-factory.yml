@@ -62,14 +62,18 @@ jobs:
     timeout-minutes: 30
     env:
       NVIDIA_API_KEY: ${{ secrets.NVIDIA_API_KEY }}
-      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3-ultra-550b-a55b' }}
-      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'qwen/qwen3-coder-480b-a35b-instruct' }}
+      NVIDIA_PRIMARY_MODEL: ${{ vars.NVIDIA_PRIMARY_MODEL || 'nvidia/nemotron-3-nano-omni-30b-a3b-reasoning' }}
+      NVIDIA_FALLBACK_MODEL: ${{ vars.NVIDIA_FALLBACK_MODEL || 'nvidia/nemotron-3.5-lightning-30b-a3b' }}
+      NVIDIA_VISION_MODEL: ${{ vars.NVIDIA_VISION_MODEL || 'nvidia/nemotron-3.5-super-vl-120b-a12b' }}
       TOKENROUTER_BASE_URL: ${{ secrets.TOKENROUTER_BASE_URL }}
       TOKENROUTER_API_KEY: ${{ secrets.TOKENROUTER_API_KEY }}
-      TOKENROUTER_MODEL: ${{ vars.TOKENROUTER_MODEL || 'deepseek-chat' }}
+      TOKENROUTER_MODEL: ${{ vars.TOKENROUTER_MODEL || 'openai/gpt-oss-120b' }}
       GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
-      GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.8-flash' }}
-      GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.8-flash' }}
+      GEMINI_TEXT_MODEL: ${{ vars.GEMINI_TEXT_MODEL || 'gemini-3.5-flash-lite' }}
+      GEMINI_VISION_MODEL: ${{ vars.GEMINI_VISION_MODEL || 'gemini-3.5-flash-lite' }}
+      GEMINI_VISION_PRIMARY: ${{ vars.GEMINI_VISION_PRIMARY || 'gemini-3.5-flash-lite' }}
+      GEMINI_VISION_FALLBACK: ${{ vars.GEMINI_VISION_FALLBACK || '' }}
+      GEMINI_USE_VERTEX: ${{ vars.GEMINI_USE_VERTEX || 'false' }}
       LIVE_REGISTRY_URL: ${{ vars.LIVE_REGISTRY_URL }}
       MAX_LLM_CALLS_PER_RUN: ${{ vars.MAX_LLM_CALLS_PER_RUN || '25' }}
       GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}

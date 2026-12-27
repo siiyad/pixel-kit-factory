@@ -5,11 +5,14 @@ function stripThinkingBlocks(raw: string): string {
 }
 
 function stripMarkdownFences(raw: string): string {
-  const fenced = raw.match(/```(?:json)?\s*([\s\S]*?)\s*```/i);
-  if (fenced && fenced[1]) {
-    return fenced[1].trim();
+  const trimmed = raw.trim();
+  // Only strip an OUTER code fence wrapping the entire payload so inner markdown
+  // fences inside string fields like "promptMd" (e.g. ```bash) are never extracted!
+  const outerFence = trimmed.match(/^```(?:json)?[ \t]*\r?\n([\s\S]*?)\r?\n```$/i);
+  if (outerFence && outerFence[1]) {
+    return outerFence[1].trim();
   }
-  return raw.trim();
+  return trimmed;
 }
 
 function extractBalancedJson(raw: string): string | null {
@@ -110,12 +113,54 @@ function repairCommonJsonDefects(candidate: string): string {
     result += ch;
   }
 
-  // Remove trailing commas before } or ]
-  result = result.replace(/,(\s*[}\]])/g, '$1');
-  // Quote simple unquoted keys at object boundaries when clearly malformed
-  result = result.replace(/([{,]\s*)([A-Za-z_][A-Za-z0-9_]*)(\s*:)/g, '$1"$2"$3');
+  // Quote simple unquoted keys & remove trailing commas ONLY outside JSON string literals
+  let out = '';
+  let inside = false;
+  let esc = false;
+  for (let i = 0; i < result.length; i++) {
+    const ch = result[i]!;
+    if (inside) {
+      if (esc) {
+        esc = false;
+      } else if (ch === '\\') {
+        esc = true;
+      } else if (ch === '"') {
+        inside = false;
+      }
+      out += ch;
+      continue;
+    }
+    if (ch === '"') {
+      inside = true;
+      out += ch;
+      continue;
+    }
+    if (ch === ',') {
+      let j = i + 1;
+      while (j < result.length && /\s/.test(result[j]!)) j++;
+      if (result[j] === '}' || result[j] === ']') {
+        continue;
+      }
+    }
+    // Outside strings: quote bare object keys like `{ foo: 1, bar_2: true }`
+    if (/[A-Za-z_]/.test(ch)) {
+      const prevNonSpace = out.trimEnd().slice(-1);
+      if (prevNonSpace === '{' || prevNonSpace === ',') {
+        let j = i;
+        while (j < result.length && /[A-Za-z0-9_]/.test(result[j]!)) j++;
+        let k = j;
+        while (k < result.length && /\s/.test(result[k]!)) k++;
+        if (result[k] === ':') {
+          out += `"${result.slice(i, j)}"`;
+          i = j - 1;
+          continue;
+        }
+      }
+    }
+    out += ch;
+  }
 
-  return result.trim();
+  return out.trim();
 }
 
 export function parseJsonWithRepair(rawText: string): unknown {

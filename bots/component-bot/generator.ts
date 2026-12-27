@@ -332,7 +332,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           rawSource,
         }),
         reasoningEffort: 'high',
-        maxTokens: 12000,
+        maxTokens: 6000,
       },
       ComponentCorePayloadSchema,
     );
@@ -358,7 +358,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           refMetrics,
         }),
         reasoningEffort: 'high',
-        maxTokens: 12000,
+        maxTokens: 6000,
       },
       ComponentCorePayloadSchema,
     );
@@ -395,7 +395,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           tsTwCode: core.tsTwCode,
         }),
         reasoningEffort: 'medium',
-        maxTokens: 12000,
+        maxTokens: 6000,
       },
       ComponentVariantsPayloadSchema,
     );
@@ -435,6 +435,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
             category: job.category,
             tsTwCode: core.tsTwCode,
             demoCode: core.demoCode,
+            propsSchemaJson: JSON.stringify(core.propsSchema),
             defectReport: step1.errors.join('\n'),
             fixInstructions: 'Fix every static/hygiene/TypeScript/ESLint/build error listed above.',
           }),
@@ -470,6 +471,7 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
             category: job.category,
             tsTwCode: core.tsTwCode,
             demoCode: core.demoCode,
+            propsSchemaJson: JSON.stringify(core.propsSchema),
             defectReport: step2.errors.join('\n'),
             fixInstructions:
               'Fix runtime errors, ensure visible non-blank rendering on #060010, and ensure strong continuous motion + pointer hover response.',
@@ -483,9 +485,9 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
       continue;
     }
 
-    if (!config.geminiApiKey) {
+    if (!config.geminiApiKey && !config.nvidiaApiKey) {
       fs.rmSync(componentDir, { recursive: true, force: true });
-      throw new Error('GEMINI_API_KEY is required for Step 3 independent Vision Critique.');
+      throw new Error('GEMINI_API_KEY or NVIDIA_API_KEY is required for Step 3 independent Vision Critique.');
     }
 
     const verdict = await evaluateComponentWithVision({
@@ -527,11 +529,12 @@ export async function runComponentJob(job: ComponentBotJob): Promise<ComponentBo
           category: job.category,
           tsTwCode: core.tsTwCode,
           demoCode: core.demoCode,
+          propsSchemaJson: JSON.stringify(core.propsSchema),
           defectReport: verdict.defects.join('\n'),
           fixInstructions: verdict.concreteFixInstructions,
         }),
         reasoningEffort: 'medium',
-        maxTokens: 12000,
+        maxTokens: 6000,
       },
       ComponentCorePayloadSchema,
     );

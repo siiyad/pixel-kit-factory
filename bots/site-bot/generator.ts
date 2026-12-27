@@ -555,9 +555,9 @@ export async function runSiteJob(job: SiteBotJob): Promise<SiteBotOutcome> {
       continue;
     }
 
-    if (!config.geminiApiKey) {
+    if (!config.geminiApiKey && !config.nvidiaApiKey) {
       fs.rmSync(templateDir, { recursive: true, force: true });
-      throw new Error('GEMINI_API_KEY is required for Step 3 independent Vision Critique.');
+      throw new Error('GEMINI_API_KEY or NVIDIA_API_KEY is required for Step 3 independent Vision Critique.');
     }
 
     const verdict = await evaluateTemplateWithVision({

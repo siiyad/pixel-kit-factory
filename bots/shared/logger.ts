@@ -10,6 +10,8 @@ const SECRET_ENV_NAMES = [
 const SECRET_VALUE_PATTERNS: RegExp[] = [
   /Bearer\s+[A-Za-z0-9._\-+=]+/gi,
   /nvapi-[A-Za-z0-9_-]{12,}/g,
+  /gsk_[A-Za-z0-9_-]{16,}/g,
+  /AQ\.[A-Za-z0-9._-]{16,}/g,
   /AIza[0-9A-Za-z_-]{20,}/g,
   /ghp_[0-9A-Za-z]{20,}/g,
   /github_pat_[0-9A-Za-z_]{20,}/g,

@@ -4,13 +4,15 @@ export const COMPONENT_ARCHITECT_SYSTEM = `You are a Principal Creative WebGL2, 
 
 NON-NEGOTIABLE ENGINEERING STANDARDS:
 1. Category Engineering Tiers:
-   - Backgrounds: MUST use "ogl" (Renderer, Triangle, Program, Mesh) with GLSL vertex+fragment shaders. MUST include uniforms uTime, uResolution, uMouse; DPR cap Math.min(window.devicePixelRatio || 1, 2); ResizeObserver; cancelAnimationFrame cleanup; event listener removal; WEBGL_lose_context disposal; and prefers-reduced-motion handling.
+   - Backgrounds: MUST use "ogl" (import { Renderer, Triangle, Program, Mesh } from 'ogl' — never OGLRenderer!). Create \`const renderer = new Renderer({ alpha: false, dpr: Math.min(window.devicePixelRatio || 1, 2) }); const gl = renderer.gl; container.appendChild(gl.canvas);\` — NEVER call \`canvas.getContext('webgl2')\` manually (causes TS OGLRenderingContext mismatch). Use React 19 typed refs (\`useRef<number | null>(null)\`, never bare \`useRef<number>()\`). Call \`renderer.render({ scene: mesh })\` directly (never wrap mesh in { children: [mesh] }). Use multi-octave FBM noise + surface-normal specular/Fresnel/iridescent lighting (never a flat sin wave) for high visual craft. Output readable multi-line formatted code (never single-line minified). MUST include uniforms uTime, uResolution, uMouse; DPR cap Math.min(window.devicePixelRatio || 1, 2); ResizeObserver; cancelAnimationFrame cleanup; event listener removal; WEBGL_lose_context disposal; and prefers-reduced-motion handling.
    - Text: MUST use "gsap" and "@gsap/react" (useGSAP with scope ref for automatic cleanup), real staggered/mask/kinetic typography choreography, and prefers-reduced-motion handling.
    - Animations / Components / Micro: MUST use "motion/react" (useMotionValue, useSpring, useTransform, layoutId) or "gsap" for real physics and interactivity.
 2. Zero Anti-Slop Violations:
    - NO purple-to-blue generic AI gradients. Prefer obsidian #060010 backgrounds, crisp neutral silvers, and restrained glacial cyan (#38f2c8), amber (#f5b947), or mineral coral accents.
    - NO transition: all / transition-all. Animate transform and opacity only.
    - NO eval, new Function, dangerouslySetInnerHTML, lorem ipsum, or placeholder stock image URLs.
+   - Do NOT import clsx or tailwind-merge (not installed in sandbox) — use plain template literals for className.
+   - Never leave unused imports or variables (ESLint strict mode rejects them).
    - Every interactive control must have visible :focus-visible outline and proper ARIA attributes.
 3. Return STRICT JSON ONLY (no markdown prose outside JSON).`;
 
@@ -36,10 +38,10 @@ Produce STRICT JSON with these exact keys:
   "tags": ["tag1", "tag2", "tag3", "tag4"],
   "dependencies": ["exact-npm-packages-needed-besides-react"],
   "tsTwCode": "Complete self-contained TS + Tailwind v4 React 19 component exporting named + default export. Accepts typed optional props matching propsSchema.",
-  "demoCode": "Complete demo.tsx wrapping the component cleanly on Pixel-Kit's #060010 full-bleed dark stage. Forward incoming props (Record<string, unknown>) into the component with sensible defaults and export default.",
+  "demoCode": "Complete demo.tsx MUST import from './TS-TW/<DisplayName>' (e.g. import { FerrofluidSurface } from './TS-TW/FerrofluidSurface';). Render full-bleed on Pixel-Kit's #060010 dark stage, forward incoming props into the component with sensible defaults, and export default.",
   "propsSchema": [
     { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.1, "max": 3, "step": 0.1 }
-    // Exactly 4 to 6 interactive controls covering number, color, boolean, select, or string
+    // Exactly 4 to 6 interactive controls. EVERY item MUST have name, label, type ('number'|'boolean'|'string'|'color'|'select'), and defaultValue!
   ],
   "promptMd": "Token-efficient AI blueprint markdown explaining how to install, customize, and reproduce this component's architecture in React 19 + Tailwind v4."
 }`;
@@ -77,7 +79,10 @@ Produce STRICT JSON with exact keys:
   "dependencies": ["npm-deps-excluding-react"],
   "tsTwCode": "Upgraded TS + Tailwind v4 component with named + default export.",
   "demoCode": "demo.tsx rendering cleanly on #060010 dark stage forwarding props.",
-  "propsSchema": [ /* 4 to 6 interactive PropControlSpec objects */ ],
+  "propsSchema": [
+    { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.1, "max": 3, "step": 0.1 }
+    // Exactly 4 to 6 interactive controls. EVERY item MUST include name, label, type ('number'|'boolean'|'string'|'color'|'select'), and defaultValue!
+  ],
   "promptMd": "AI blueprint markdown describing props, architecture, and attribution."
 }`;
 }
@@ -111,9 +116,14 @@ export function buildRepairComponentPrompt(params: {
   category: ComponentCategory;
   tsTwCode: string;
   demoCode: string;
+  propsSchemaJson?: string;
   defectReport: string;
   fixInstructions: string;
 }): string {
+  const schemaHint = params.propsSchemaJson
+    ? `\nEXISTING propsSchema (reuse verbatim unless a fix requires changing a prop):\n${params.propsSchemaJson}\n`
+    : '';
+
   return `Repair pass required for "${params.displayName}" (${params.category}).
 
 DEFECTS DETECTED:
@@ -121,7 +131,7 @@ ${params.defectReport}
 
 CONCRETE FIX INSTRUCTIONS:
 ${params.fixInstructions}
-
+${schemaHint}
 CURRENT TS-TW CODE:
 \`\`\`tsx
 ${params.tsTwCode}
@@ -141,8 +151,11 @@ Return STRICT JSON with exact keys:
   "tags": ["tag1", "tag2", "tag3"],
   "dependencies": ["npm-deps-excluding-react"],
   "tsTwCode": "Fixed complete TS-TW component.",
-  "demoCode": "Fixed complete demo.tsx.",
-  "propsSchema": [ /* 4 to 6 controls */ ],
+  "demoCode": "Fixed complete demo.tsx importing from './TS-TW/${params.displayName}'.",
+  "propsSchema": [
+    { "name": "speed", "label": "Speed", "type": "number", "defaultValue": 1, "min": 0.1, "max": 3, "step": 0.1 }
+    // Exactly 4 to 6 items; EVERY item MUST have name, label, type, and defaultValue!
+  ],
   "promptMd": "Updated concise blueprint markdown."
 }`;
 }

@@ -11,6 +11,7 @@ function makeConfig(overrides: Partial<RuntimeConfig> = {}): RuntimeConfig {
     nvidiaPrimaryModel: 'nvidia/nemotron-3-ultra-550b-a55b',
     nvidiaFallbackModel: 'qwen/qwen3-coder-480b-a35b-instruct',
     nvidiaVisionModel: 'meta/llama-3.2-90b-vision-instruct',
+    nvidiaEnableThinking: 'auto',
     tokenRouterBaseUrl: 'https://tokenrouter.example/v1',
     tokenRouterApiKey: 'sk-tokenrouter-test-1234567890',
     tokenRouterModel: 'deepseek-chat',
@@ -19,6 +20,9 @@ function makeConfig(overrides: Partial<RuntimeConfig> = {}): RuntimeConfig {
     geminiVisionModel: 'gemini-3.8-flash',
     geminiVisionPrimary: 'gemini-3.8-flash',
     geminiVisionFallback: undefined,
+    geminiUseVertex: 'false',
+    llmTimeoutMs: 5_000,
+    visionTimeoutMs: 5_000,
     nvidiaRpmLimit: 12,
     maxLlmCallsPerRun: 10,
     maxRetriesPerItem: 2,
@@ -182,5 +186,91 @@ describe('llm-router', () => {
       messages: Array<{ content: Array<{ type: string; image_url?: { url: string } }> }>;
     };
     expect(sentBody.messages[0]?.content[1]?.image_url?.url).toBe('data:image/png;base64,AAAA');
+  });
+
+  it('retries NVIDIA primary once without chat_template_kwargs on HTTP 400 unknown param', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockResolvedValueOnce(
+        new Response('{"error":"extra_inputs chat_template_kwargs not permitted"}', { status: 400 }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'retried ok' } }] }), {
+          status: 200,
+        }),
+      );
+
+    const router = new LlmRouter({
+      config: makeConfig(),
+      fetchFn: fetchMock,
+      rateLimiter: fastLimiter(),
+    });
+
+    const res = await router.generateText({ systemPrompt: 's', userPrompt: 'u', reasoningEffort: 'high' });
+    expect(res.provider).toBe('nvidia-primary');
+    expect(res.text).toBe('retried ok');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+
+    const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as Record<string, unknown>;
+    const secondBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as Record<string, unknown>;
+    expect(firstBody.chat_template_kwargs).toEqual({ enable_thinking: true });
+    expect(secondBody.chat_template_kwargs).toBeUndefined();
+  });
+
+  it('circuit-breaks Tier B1 (tokenrouter) after HTTP 401 so subsequent calls skip it', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      // Call 1: NVIDIA primary 500 -> TokenRouter 401 -> NIM fallback 200
+      .mockResolvedValueOnce(new Response('err', { status: 500 }))
+      .mockResolvedValueOnce(new Response('Invalid API Key', { status: 401 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'nim ok 1' } }] }), { status: 200 }),
+      )
+      // Call 2: NVIDIA primary 500 -> TokenRouter SKIPPED -> NIM fallback 200
+      .mockResolvedValueOnce(new Response('err', { status: 500 }))
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'nim ok 2' } }] }), { status: 200 }),
+      );
+
+    const router = new LlmRouter({
+      config: makeConfig(),
+      fetchFn: fetchMock,
+      rateLimiter: fastLimiter(),
+    });
+
+    const r1 = await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
+    expect(r1.provider).toBe('nvidia-fallback');
+    expect(router.isTokenRouterDisabled()).toBe(true);
+
+    const r2 = await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
+    expect(r2.provider).toBe('nvidia-fallback');
+    expect(fetchMock).toHaveBeenCalledTimes(5);
+  });
+
+  it('aborts hung provider calls cleanly via hard timeout and falls over', async () => {
+    const fetchMock = vi
+      .fn<typeof fetch>()
+      .mockImplementationOnce(
+        (_url, init) =>
+          new Promise((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('Aborted')));
+          }),
+      )
+      .mockResolvedValueOnce(
+        new Response(JSON.stringify({ choices: [{ message: { content: 'fallback after timeout' } }] }), {
+          status: 200,
+        }),
+      );
+
+    const router = new LlmRouter({
+      config: makeConfig({ tokenRouterBaseUrl: undefined, tokenRouterApiKey: undefined }),
+      fetchFn: fetchMock,
+      rateLimiter: fastLimiter(),
+      timeoutMs: 80,
+    });
+
+    const res = await router.generateText({ systemPrompt: 's', userPrompt: 'u' });
+    expect(res.provider).toBe('nvidia-fallback');
+    expect(res.text).toBe('fallback after timeout');
   });
 });

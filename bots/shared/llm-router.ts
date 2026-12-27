@@ -51,6 +51,7 @@ export interface LlmRouterDependencies {
   rateLimiter?: TokenBucketRateLimiter;
   geminiClient?: Pick<GoogleGenAI, 'models'>;
   timeoutMs?: number;
+  visionTimeoutMs?: number;
   sleepFn?: (ms: number) => Promise<void>;
 }
 
@@ -61,14 +62,63 @@ export class LlmBudgetExceededError extends Error {
   }
 }
 
+export class LlmTimeoutError extends Error {
+  constructor(label: string, timeoutMs: number) {
+    super(`${label} timed out after ${timeoutMs}ms.`);
+    this.name = 'LlmTimeoutError';
+  }
+}
+
+async function withHardTimeout<T>(
+  label: string,
+  timeoutMs: number,
+  run: (signal: AbortSignal) => Promise<T>,
+): Promise<T> {
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+
+  const timeoutPromise = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => {
+      controller.abort();
+      reject(new LlmTimeoutError(label, timeoutMs));
+    }, timeoutMs);
+  });
+
+  try {
+    return await Promise.race([run(controller.signal), timeoutPromise]);
+  } finally {
+    if (timer) clearTimeout(timer);
+  }
+}
+
+function isThinkingKwargsError(status: number, errorText: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  return /chat_template_kwargs|enable_thinking|reasoning_effort|extra[_\s]*inputs|unexpected|unknown\s+param|unsupported|not\s+permitted/i.test(
+    errorText,
+  );
+}
+
+function isJsonModeError(status: number, errorText: string): boolean {
+  if (status !== 400 && status !== 422) return false;
+  return /response_format|json_object|json mode|json_validate_failed|structured\s+output/i.test(errorText);
+}
+
 export class LlmRouter {
   private readonly config: RuntimeConfig;
   private readonly fetchFn: typeof fetch;
   private readonly nvidiaLimiter: TokenBucketRateLimiter;
   private readonly geminiClientOverride?: Pick<GoogleGenAI, 'models'>;
   private readonly timeoutMs: number;
+  private readonly visionTimeoutMs: number;
   private readonly sleepFn: (ms: number) => Promise<void>;
+
   private callsUsed = 0;
+  private tokenRouterDisabled = false;
+  private readonly disabledModels = new Set<string>();
+  private readonly timeoutCounts = new Map<string, number>();
+  private readonly modelsWithoutThinkingKwargs = new Set<string>();
+  private readonly modelsWithoutJsonMode = new Set<string>();
+  private preferredGeminiVertex: boolean | null = null;
 
   constructor(deps: LlmRouterDependencies = {}) {
     this.config = deps.config ?? loadRuntimeConfig();
@@ -81,7 +131,8 @@ export class LlmRouter {
         maxJitterMs: 3000,
       });
     this.geminiClientOverride = deps.geminiClient;
-    this.timeoutMs = deps.timeoutMs ?? 120_000;
+    this.timeoutMs = deps.timeoutMs ?? this.config.llmTimeoutMs;
+    this.visionTimeoutMs = deps.visionTimeoutMs ?? this.config.visionTimeoutMs;
     this.sleepFn = deps.sleepFn ?? ((ms) => new Promise((resolve) => setTimeout(resolve, ms)));
   }
 
@@ -93,6 +144,10 @@ export class LlmRouter {
     return Math.max(0, this.config.maxLlmCallsPerRun - this.callsUsed);
   }
 
+  public isTokenRouterDisabled(): boolean {
+    return this.tokenRouterDisabled;
+  }
+
   private consumeBudget(): void {
     if (this.callsUsed >= this.config.maxLlmCallsPerRun) {
       throw new LlmBudgetExceededError(this.callsUsed, this.config.maxLlmCallsPerRun);
@@ -100,12 +155,48 @@ export class LlmRouter {
     this.callsUsed += 1;
   }
 
-  private getGeminiClient(): Pick<GoogleGenAI, 'models'> {
-    if (this.geminiClientOverride) return this.geminiClientOverride;
+  private getGeminiClientCandidates(): Array<{
+    mode: 'standard' | 'vertex';
+    client: Pick<GoogleGenAI, 'models'>;
+  }> {
+    if (this.geminiClientOverride) {
+      return [{ mode: 'standard', client: this.geminiClientOverride }];
+    }
     if (!this.config.geminiApiKey) {
       throw new Error('GEMINI_API_KEY is not configured.');
     }
-    return new GoogleGenAI({ apiKey: this.config.geminiApiKey });
+
+    const apiKey = this.config.geminiApiKey;
+    const makeStandard = () => ({
+      mode: 'standard' as const,
+      client: new GoogleGenAI({ apiKey }),
+    });
+    const makeVertex = () => ({
+      mode: 'vertex' as const,
+      client: new GoogleGenAI({ vertexai: true, apiKey }),
+    });
+
+    if (this.config.geminiUseVertex === 'true') return [makeVertex()];
+    if (this.config.geminiUseVertex === 'false') return [makeStandard()];
+
+    // Auto mode: remember whichever worked previously
+    if (this.preferredGeminiVertex === true) return [makeVertex()];
+    if (this.preferredGeminiVertex === false) return [makeStandard()];
+
+    // For AQ. keys try Vertex AI Express first, then standard Gemini API
+    if (apiKey.startsWith('AQ.')) {
+      return [makeVertex(), makeStandard()];
+    }
+    return [makeStandard(), makeVertex()];
+  }
+
+  private shouldUseThinkingKwargs(model: string, requested: boolean): boolean {
+    if (!requested) return false;
+    if (this.config.nvidiaEnableThinking === 'false') return false;
+    if (this.modelsWithoutThinkingKwargs.has(model)) return false;
+    if (this.config.nvidiaEnableThinking === 'true') return true;
+    // In 'auto' mode, send thinking kwargs for Nemotron / DeepSeek-R1 / thinking models
+    return /nemotron|r1|thinking|reason/i.test(model);
   }
 
   private async callOpenAiCompatible(params: {
@@ -117,53 +208,109 @@ export class LlmRouter {
     useNvidiaThinking: boolean;
     applyNvidiaLimiter: boolean;
   }): Promise<string> {
-    if (params.applyNvidiaLimiter) {
-      await this.nvidiaLimiter.acquire();
-    }
+    const endpoint = `${params.baseUrl.replace(/\/+$/, '')}/chat/completions`;
+    const sendOnce = async (
+      includeThinking: boolean,
+      includeJsonMode: boolean,
+    ): Promise<{ ok: boolean; status: number; bodyText: string }> => {
+      if (params.applyNvidiaLimiter) {
+        await this.nvidiaLimiter.acquire();
+      }
 
-    const body: Record<string, unknown> = {
-      model: params.model,
-      messages: [
-        { role: 'system', content: params.request.systemPrompt },
-        { role: 'user', content: params.request.userPrompt },
-      ],
-      temperature: params.request.temperature ?? 0.3,
-      max_tokens: params.request.maxTokens ?? 8192,
+      const body: Record<string, unknown> = {
+        model: params.model,
+        messages: [
+          { role: 'system', content: params.request.systemPrompt },
+          { role: 'user', content: params.request.userPrompt },
+        ],
+        temperature: params.request.temperature ?? 0.3,
+        max_tokens: params.providerLabel === 'tokenrouter'
+          ? Math.min(params.request.maxTokens ?? 4096, 4096)
+          : (params.request.maxTokens ?? 8192),
+      };
+
+      if (includeJsonMode) {
+        body.response_format = { type: 'json_object' };
+      }
+      if (includeThinking) {
+        body.chat_template_kwargs = { enable_thinking: true };
+        body.reasoning_effort = params.request.reasoningEffort ?? 'high';
+      }
+
+      return withHardTimeout(
+        `${params.providerLabel} (${params.model})`,
+        this.timeoutMs,
+        async (signal) => {
+          const response = await this.fetchFn(endpoint, {
+            method: 'POST',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${params.apiKey}`,
+            },
+            body: JSON.stringify(body),
+            signal,
+          });
+          if (!response.ok) {
+            const retryAfter = response.headers.get('retry-after');
+            if (params.applyNvidiaLimiter && response.status === 429) {
+              const waitMs = this.nvidiaLimiter.notifyRetryAfter(retryAfter);
+              logger.warn(`NVIDIA 429 received; backing off limiter for ${waitMs}ms`);
+            }
+          }
+          const bodyText = await response.text();
+          return { ok: response.ok, status: response.status, bodyText };
+        },
+      );
     };
 
-    if (params.useNvidiaThinking) {
-      body.chat_template_kwargs = { enable_thinking: true };
-      body.reasoning_effort = params.request.reasoningEffort ?? 'high';
+    let useThinking = this.shouldUseThinkingKwargs(params.model, params.useNvidiaThinking);
+    const useJsonMode =
+      Boolean(params.request.expectJson) && !this.modelsWithoutJsonMode.has(params.model);
+    let response = await sendOnce(useThinking, useJsonMode);
+
+    // Adaptive retry once without chat_template_kwargs if endpoint rejects unknown params (400/422)
+    if (!response.ok && useThinking && isThinkingKwargsError(response.status, response.bodyText)) {
+      logger.warn(
+        `${params.providerLabel} (${params.model}) rejected thinking kwargs (HTTP ${response.status}); retrying once without chat_template_kwargs and disabling for this model.`,
+      );
+      this.modelsWithoutThinkingKwargs.add(params.model);
+      useThinking = false;
+      response = await sendOnce(false, useJsonMode);
     }
 
-    const endpoint = `${params.baseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const response = await this.fetchFn(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${params.apiKey}`,
-      },
-      body: JSON.stringify(body),
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
+    // Adaptive retry once without response_format if endpoint rejects json_object mode
+    if (!response.ok && useJsonMode && isJsonModeError(response.status, response.bodyText)) {
+      logger.warn(
+        `${params.providerLabel} (${params.model}) rejected response_format json_object (HTTP ${response.status}); retrying once without it.`,
+      );
+      this.modelsWithoutJsonMode.add(params.model);
+      response = await sendOnce(useThinking, false);
+    }
 
     if (!response.ok) {
-      const retryAfter = response.headers.get('retry-after');
-      if (params.applyNvidiaLimiter && response.status === 429) {
-        const waitMs = this.nvidiaLimiter.notifyRetryAfter(retryAfter);
-        logger.warn(`NVIDIA 429 received; backing off limiter for ${waitMs}ms`);
+      if (params.providerLabel === 'tokenrouter' && response.status === 401) {
+        this.tokenRouterDisabled = true;
+        logger.warn(
+          'Tier B1 (tokenrouter) returned HTTP 401 Unauthorized; disabling Tier B1 for the remainder of this run.',
+        );
       }
-      const errorText = (await response.text()).slice(0, 400);
+      if (response.status === 404 || response.status === 410) {
+        this.disabledModels.add(`${params.providerLabel}:${params.model}`);
+        logger.warn(
+          `Disabling ${params.providerLabel} (${params.model}) for remainder of run due to HTTP ${response.status}.`,
+        );
+      }
+
       const retryable = response.status === 429 || response.status >= 500 || response.status === 408;
       const err = new Error(
-        `${params.providerLabel} (${params.model}) failed with HTTP ${response.status}: ${errorText}`,
+        `${params.providerLabel} (${params.model}) failed with HTTP ${response.status}: ${response.bodyText.slice(0, 400)}`,
       ) as Error & { status?: number; retryable?: boolean };
       err.status = response.status;
       err.retryable = retryable;
       throw err;
     }
 
-    const payload = (await response.json()) as {
+    const payload = JSON.parse(response.bodyText) as {
       choices?: Array<{ message?: { content?: string | Array<{ type?: string; text?: string }> } }>;
     };
     const content = payload.choices?.[0]?.message?.content;
@@ -182,37 +329,66 @@ export class LlmRouter {
   }
 
   private async callGeminiText(request: TextGenerationRequest): Promise<string> {
-    const client = this.getGeminiClient();
-    const response = await client.models.generateContent({
-      model: this.config.geminiTextModel,
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: `${request.systemPrompt}\n\n${request.userPrompt}` }],
-        },
-      ],
-      config: {
-        temperature: request.temperature ?? 0.3,
-        maxOutputTokens: request.maxTokens ?? 8192,
-        ...(request.expectJson ? { responseMimeType: 'application/json' } : {}),
-      },
-    });
-    const text = response.text?.trim() ?? '';
-    if (!text) {
-      throw new Error('gemini-text returned an empty response.');
+    const candidates = this.getGeminiClientCandidates();
+    let lastError: unknown;
+
+    for (const candidate of candidates) {
+      try {
+        const text = await withHardTimeout(
+          `gemini-text (${this.config.geminiTextModel}/${candidate.mode})`,
+          this.timeoutMs,
+          async (signal) => {
+            const response = await candidate.client.models.generateContent({
+              model: this.config.geminiTextModel,
+              contents: [
+                {
+                  role: 'user',
+                  parts: [{ text: `${request.systemPrompt}\n\n${request.userPrompt}` }],
+                },
+              ],
+              config: {
+                temperature: request.temperature ?? 0.3,
+                maxOutputTokens: Math.max(request.maxTokens ?? 8192, 16384),
+                abortSignal: signal,
+                ...(request.expectJson ? { responseMimeType: 'application/json' } : {}),
+              },
+            });
+            return response.text?.trim() ?? '';
+          },
+        );
+        if (!text) {
+          throw new Error(`gemini-text (${candidate.mode}) returned an empty response.`);
+        }
+        this.preferredGeminiVertex = candidate.mode === 'vertex';
+        return text;
+      } catch (err) {
+        lastError = err;
+        const msg = err instanceof Error ? err.message : String(err);
+        if (candidates.length > 1) {
+          logger.warn(`Gemini ${candidate.mode} mode failed (${msg.slice(0, 160)}); trying alternate SDK mode.`);
+        }
+      }
     }
-    return text;
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
-  public async generateText(request: TextGenerationRequest): Promise<TextGenerationResult> {
+  public async generateText(
+    request: TextGenerationRequest,
+    skipProviders: Set<TextGenerationResult['provider']> = new Set(),
+  ): Promise<TextGenerationResult> {
     const chain: Array<{
       provider: TextGenerationResult['provider'];
       model: string;
       execute: () => Promise<string>;
     }> = [];
 
-    // Tier A: NVIDIA NIM Primary (Nemotron 3 Ultra with thinking enabled)
-    if (this.config.nvidiaApiKey) {
+    // Tier A: NVIDIA NIM Primary
+    if (
+      !skipProviders.has('nvidia-primary') &&
+      this.config.nvidiaApiKey &&
+      !this.disabledModels.has(`nvidia-primary:${this.config.nvidiaPrimaryModel}`)
+    ) {
       chain.push({
         provider: 'nvidia-primary',
         model: this.config.nvidiaPrimaryModel,
@@ -229,8 +405,14 @@ export class LlmRouter {
       });
     }
 
-    // Tier B1: TokenRouter (optional — skipped cleanly when unset)
-    if (this.config.tokenRouterBaseUrl && this.config.tokenRouterApiKey) {
+    // Tier B1: TokenRouter / Groq (optional — skipped when unset or after HTTP 401)
+    if (
+      !skipProviders.has('tokenrouter') &&
+      this.config.tokenRouterBaseUrl &&
+      this.config.tokenRouterApiKey &&
+      !this.tokenRouterDisabled &&
+      !this.disabledModels.has(`tokenrouter:${this.config.tokenRouterModel}`)
+    ) {
       chain.push({
         provider: 'tokenrouter',
         model: this.config.tokenRouterModel,
@@ -248,7 +430,12 @@ export class LlmRouter {
     }
 
     // Tier B2: NVIDIA NIM Secondary Coder
-    if (this.config.nvidiaApiKey && this.config.nvidiaFallbackModel) {
+    if (
+      !skipProviders.has('nvidia-fallback') &&
+      this.config.nvidiaApiKey &&
+      this.config.nvidiaFallbackModel &&
+      !this.disabledModels.has(`nvidia-fallback:${this.config.nvidiaFallbackModel}`)
+    ) {
       chain.push({
         provider: 'nvidia-fallback',
         model: this.config.nvidiaFallbackModel,
@@ -266,7 +453,11 @@ export class LlmRouter {
     }
 
     // Tier B3: Gemini Text Fallback
-    if (this.config.geminiApiKey || this.geminiClientOverride) {
+    if (
+      !skipProviders.has('gemini-text') &&
+      (this.config.geminiApiKey || this.geminiClientOverride) &&
+      !this.disabledModels.has(`gemini-text:${this.config.geminiTextModel}`)
+    ) {
       chain.push({
         provider: 'gemini-text',
         model: this.config.geminiTextModel,
@@ -276,7 +467,7 @@ export class LlmRouter {
 
     if (chain.length === 0) {
       throw new Error(
-        'No LLM providers are configured. Set NVIDIA_API_KEY, TOKENROUTER_API_KEY/BASE_URL, or GEMINI_API_KEY.',
+        'No active LLM providers available. Run `npm run bot:doctor` to diagnose keys and model IDs.',
       );
     }
 
@@ -298,6 +489,17 @@ export class LlmRouter {
       } catch (err) {
         if (err instanceof LlmBudgetExceededError) throw err;
         const message = err instanceof Error ? err.message : String(err);
+        if (err instanceof LlmTimeoutError) {
+          const key = `${candidate.provider}:${candidate.model}`;
+          const count = (this.timeoutCounts.get(key) ?? 0) + 1;
+          this.timeoutCounts.set(key, count);
+          if (count >= 2) {
+            this.disabledModels.add(key);
+            logger.warn(
+              `Disabling ${key} for remainder of run after ${count} consecutive timeouts.`,
+            );
+          }
+        }
         const status = (err as { status?: number }).status;
         const retryable = (err as { retryable?: boolean }).retryable ?? true;
         failures.push({ provider: candidate.provider, status, message, retryable });
@@ -305,10 +507,6 @@ export class LlmRouter {
           status,
           message: message.slice(0, 220),
         });
-        if (!retryable && status !== undefined && status >= 400 && status < 500 && status !== 429 && status !== 408) {
-          // Still allow fallback to a different provider model on schema/model incompatibility
-          continue;
-        }
       }
     }
 
@@ -321,12 +519,31 @@ export class LlmRouter {
     provider: TextGenerationResult['provider'];
     model: string;
   }> {
-    const result = await this.generateText({
-      ...request,
-      expectJson: true,
-    });
-    const data = parseAndValidateJson(result.text, schema);
-    return { data, provider: result.provider, model: result.model };
+    const skipped = new Set<TextGenerationResult['provider']>();
+    let lastError: unknown;
+
+    for (let attempt = 0; attempt < 4; attempt++) {
+      const result = await this.generateText(
+        {
+          ...request,
+          expectJson: true,
+        },
+        skipped,
+      );
+      try {
+        const data = parseAndValidateJson(result.text, schema);
+        return { data, provider: result.provider, model: result.model };
+      } catch (err) {
+        lastError = err;
+        skipped.add(result.provider);
+        logger.warn(
+          `Invalid/malformed JSON from ${result.provider} (${result.model}); failing over to next provider.`,
+          { message: err instanceof Error ? err.message.slice(0, 180) : String(err) },
+        );
+      }
+    }
+
+    throw lastError instanceof Error ? lastError : new Error(String(lastError));
   }
 
   private isOverloadOrRateLimitError(err: unknown): boolean {
@@ -341,51 +558,65 @@ export class LlmRouter {
     request: VisionRequest,
   ): Promise<string> {
     const backoffDelaysMs = [5_000, 15_000, 30_000];
-    const client = this.getGeminiClient();
+    const clients = this.getGeminiClientCandidates();
+    let lastError: unknown;
 
-    for (let attempt = 0; attempt <= backoffDelaysMs.length; attempt++) {
-      try {
-        const response = await client.models.generateContent({
-          model,
-          contents: [
-            {
-              role: 'user',
-              parts: [
-                { text: `${request.systemPrompt}\n\n${request.userPrompt}` },
-                ...request.images.map((img) => ({
-                  inlineData: {
-                    mimeType: img.mimeType,
-                    data: img.base64Data,
+    for (const candidate of clients) {
+      for (let attempt = 0; attempt <= backoffDelaysMs.length; attempt++) {
+        try {
+          const text = await withHardTimeout(
+            `gemini-vision (${model}/${candidate.mode})`,
+            this.visionTimeoutMs,
+            async (signal) => {
+              const response = await candidate.client.models.generateContent({
+                model,
+                contents: [
+                  {
+                    role: 'user',
+                    parts: [
+                      { text: `${request.systemPrompt}\n\n${request.userPrompt}` },
+                      ...request.images.map((img) => ({
+                        inlineData: {
+                          mimeType: img.mimeType,
+                          data: img.base64Data,
+                        },
+                      })),
+                    ],
                   },
-                })),
-              ],
+                ],
+                config: {
+                  temperature: 0.15,
+                  maxOutputTokens: 2048,
+                  abortSignal: signal,
+                  ...(request.responseMimeType ? { responseMimeType: request.responseMimeType } : {}),
+                },
+              });
+              return response.text?.trim() ?? '';
             },
-          ],
-          config: {
-            temperature: 0.15,
-            maxOutputTokens: 2048,
-            ...(request.responseMimeType ? { responseMimeType: request.responseMimeType } : {}),
-          },
-        });
-        const text = response.text?.trim() ?? '';
-        if (!text) {
-          throw new Error(`Gemini vision model "${model}" returned an empty response.`);
-        }
-        return text;
-      } catch (err) {
-        if (attempt < backoffDelaysMs.length && this.isOverloadOrRateLimitError(err)) {
-          const waitMs = backoffDelaysMs[attempt]!;
-          logger.warn(
-            `Gemini vision "${model}" returned 429/503 (attempt ${attempt + 1}/${backoffDelaysMs.length + 1}); backing off ${waitMs / 1000}s`,
           );
-          await this.sleepFn(waitMs);
-          continue;
+          if (!text) {
+            throw new Error(`Gemini vision model "${model}" (${candidate.mode}) returned an empty response.`);
+          }
+          this.preferredGeminiVertex = candidate.mode === 'vertex';
+          return text;
+        } catch (err) {
+          lastError = err;
+          if (attempt < backoffDelaysMs.length && this.isOverloadOrRateLimitError(err)) {
+            const waitMs = backoffDelaysMs[attempt]!;
+            logger.warn(
+              `Gemini vision "${model}" returned 429/503 (attempt ${attempt + 1}/${backoffDelaysMs.length + 1}); backing off ${waitMs / 1000}s`,
+            );
+            await this.sleepFn(waitMs);
+            continue;
+          }
+          break;
         }
-        throw err;
       }
     }
 
-    throw new Error(`Gemini vision model "${model}" exhausted retry backoff.`);
+    throw lastError instanceof Error
+      ? lastError
+      : new Error(`Gemini vision model "${model}" failed.`);
   }
 
   private async callNvidiaVision(request: VisionRequest): Promise<string> {
@@ -406,31 +637,37 @@ export class LlmRouter {
     ];
 
     const endpoint = `${this.config.nvidiaBaseUrl.replace(/\/+$/, '')}/chat/completions`;
-    const response = await this.fetchFn(endpoint, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${this.config.nvidiaApiKey}`,
+    const response = await withHardTimeout(
+      `nvidia-vision (${this.config.nvidiaVisionModel})`,
+      this.visionTimeoutMs,
+      async (signal) => {
+        const res = await this.fetchFn(endpoint, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${this.config.nvidiaApiKey}`,
+          },
+          body: JSON.stringify({
+            model: this.config.nvidiaVisionModel,
+            messages: [{ role: 'user', content: contentParts }],
+            temperature: 0.15,
+            max_tokens: 2048,
+          }),
+          signal,
+        });
+        return { ok: res.ok, status: res.status, bodyText: await res.text() };
       },
-      body: JSON.stringify({
-        model: this.config.nvidiaVisionModel,
-        messages: [{ role: 'user', content: contentParts }],
-        temperature: 0.15,
-        max_tokens: 2048,
-      }),
-      signal: AbortSignal.timeout(this.timeoutMs),
-    });
+    );
 
     if (!response.ok) {
-      const errorText = (await response.text()).slice(0, 400);
       const err = new Error(
-        `nvidia-vision (${this.config.nvidiaVisionModel}) failed with HTTP ${response.status}: ${errorText}`,
+        `nvidia-vision (${this.config.nvidiaVisionModel}) failed with HTTP ${response.status}: ${response.bodyText.slice(0, 400)}`,
       ) as Error & { status?: number };
       err.status = response.status;
       throw err;
     }
 
-    const payload = (await response.json()) as {
+    const payload = JSON.parse(response.bodyText) as {
       choices?: Array<{ message?: { content?: string } }>;
     };
     const text = payload.choices?.[0]?.message?.content?.trim() ?? '';
