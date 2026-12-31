@@ -1,0 +1,56 @@
+.drift-marquee-container {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  padding: 24px;
+  border-radius: 24px;
+  background-color: rgba(6, 9, 19, 0.8);
+  backdrop-filter: blur(24px);
+  -webkit-backdrop-filter: blur(24px);
+  border: 1px solid rgba(255, 255, 255, 0.1);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.15);
+}
+
+.drift-marquee-horizontal {
+  flex-direction: row;
+  width: 100%;
+}
+
+.drift-marquee-vertical {
+  flex-direction: column;
+  height: 400px;
+}
+
+.drift-marquee-glow {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  border-radius: 24px;
+  border: 1px solid rgba(59, 130, 246, 0.2);
+  opacity: 0;
+  box-shadow: 0 0 20px rgba(59, 130, 246, 0.15);
+  transition: opacity 300ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.drift-marquee-container:hover .drift-marquee-glow {
+  opacity: 1;
+}
+
+.drift-marquee-track {
+  display: seamless;
+  display: flex;
+  flex-shrink: 0;
+  justify-content: space-around;
+  align-items: center;
+  min-width: 100%;
+  gap: 24px;
+  padding-left: 24px;
+}
+
+.drift-marquee-track-horizontal {
+  flex-direction: row;
+}
+
+.drift-marquee-track-vertical {
+  flex-direction: column;
+}
