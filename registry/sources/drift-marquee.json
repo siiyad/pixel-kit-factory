@@ -1,0 +1,18 @@
+{
+  "slug": "drift-marquee",
+  "name": "DriftMarquee",
+  "type": "component",
+  "category": "Animations",
+  "tags": [
+    "animation",
+    "marquee",
+    "motion",
+    "glassmorphism"
+  ],
+  "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/marquee.tsx",
+  "repo": "magicuidesign/magicui",
+  "path": "apps/www/registry/magicui/marquee.tsx",
+  "license": "MIT",
+  "status": "pr-opened",
+  "processedAt": "2026-12-31T10:01:02.046Z"
+}
