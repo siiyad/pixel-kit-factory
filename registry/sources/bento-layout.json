@@ -1,0 +1,19 @@
+{
+  "slug": "bento-layout",
+  "name": "BentoLayout",
+  "type": "component",
+  "category": "Components",
+  "tags": [
+    "bento",
+    "grid",
+    "liquid-glass",
+    "motion",
+    "card"
+  ],
+  "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/bento-grid.tsx",
+  "repo": "magicuidesign/magicui",
+  "path": "apps/www/registry/magicui/bento-grid.tsx",
+  "license": "MIT",
+  "status": "pr-opened",
+  "processedAt": "2027-01-01T10:30:42.933Z"
+}
