@@ -1,7 +1,84 @@
 {
   "schemaVersion": 1,
-  "updatedAt": "2026-12-27T15:40:58.593Z",
+  "updatedAt": "2027-01-01T08:22:54.277Z",
   "components": [
+    {
+      "slug": "drift-marquee",
+      "folderName": "DriftMarquee",
+      "displayName": "DriftMarquee",
+      "category": "Animations",
+      "description": "High-performance seamless drift marquee featuring macOS Liquid Glass styling and smooth spring/linear physics.",
+      "tags": [
+        "animation",
+        "marquee",
+        "motion",
+        "glassmorphism"
+      ],
+      "dependencies": [
+        "motion"
+      ],
+      "license": "MIT",
+      "attribution": {
+        "repo": "magicuidesign/magicui",
+        "path": "apps/www/registry/magicui/marquee.tsx",
+        "license": "MIT",
+        "licenseUrl": "https://github.com/magicuidesign/magicui/blob/main/LICENSE.md",
+        "notice": "Copyright (c) Magic UI"
+      },
+      "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/marquee.tsx",
+      "bundleKB": 2.64,
+      "variants": [
+        "TS-TW",
+        "JS-TW",
+        "TS-CSS",
+        "JS-CSS"
+      ],
+      "hasPrompt": true,
+      "propsSchema": [
+        {
+          "name": "speed",
+          "label": "Speed",
+          "type": "number",
+          "defaultValue": 1,
+          "min": 0.2,
+          "max": 3,
+          "step": 0.1
+        },
+        {
+          "name": "reverse",
+          "label": "Reverse Direction",
+          "type": "boolean",
+          "defaultValue": false
+        },
+        {
+          "name": "pauseOnHover",
+          "label": "Pause on Hover",
+          "type": "boolean",
+          "defaultValue": true
+        },
+        {
+          "name": "vertical",
+          "label": "Vertical Layout",
+          "type": "boolean",
+          "defaultValue": false
+        },
+        {
+          "name": "repeat",
+          "label": "Repeat Count",
+          "type": "number",
+          "defaultValue": 4,
+          "min": 2,
+          "max": 6,
+          "step": 1
+        }
+      ],
+      "previews": [
+        "registry/previews/drift-marquee/hover.webp",
+        "registry/previews/drift-marquee/t100.webp",
+        "registry/previews/drift-marquee/t900.webp"
+      ],
+      "entryPath": "registry/components/Animations/DriftMarquee/demo.tsx"
+    },
     {
       "slug": "aurora-caustics",
       "folderName": "AuroraCaustics",

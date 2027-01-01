@@ -40,6 +40,17 @@ export interface SandboxTemplateEntry {
 
 export const SANDBOX_COMPONENTS: SandboxComponentEntry[] = [
   {
+    slug: "drift-marquee",
+    displayName: "DriftMarquee",
+    category: "Animations",
+    description: "High-performance seamless drift marquee featuring macOS Liquid Glass styling and smooth spring/linear physics.",
+    license: "MIT",
+    dependencies: ["motion"],
+    bundleKB: 2.64,
+    propsSchema: [{"name":"speed","label":"Speed","type":"number","defaultValue":1,"min":0.2,"max":3,"step":0.1},{"name":"reverse","label":"Reverse Direction","type":"boolean","defaultValue":false},{"name":"pauseOnHover","label":"Pause on Hover","type":"boolean","defaultValue":true},{"name":"vertical","label":"Vertical Layout","type":"boolean","defaultValue":false},{"name":"repeat","label":"Repeat Count","type":"number","defaultValue":4,"min":2,"max":6,"step":1}],
+    loadDemo: () => import("@registry/components/Animations/DriftMarquee/demo") as Promise<{ default: ComponentType<Record<string, unknown>> }>,
+  },
+  {
     slug: "aurora-caustics",
     displayName: "Aurora Caustics",
     category: "Backgrounds",
