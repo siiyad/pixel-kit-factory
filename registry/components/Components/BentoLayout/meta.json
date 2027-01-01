@@ -1,0 +1,45 @@
+{
+  "slug": "bento-layout",
+  "displayName": "BentoLayout",
+  "category": "Components",
+  "description": "High-performance modular bento grid system built with macOS Liquid Glass optics, spring-physics elevation, and multi-layered specular borders.",
+  "tags": [
+    "bento",
+    "grid",
+    "liquid-glass",
+    "motion",
+    "card"
+  ],
+  "dependencies": [
+    "motion",
+    "lucide-react"
+  ],
+  "license": "MIT",
+  "attribution": {
+    "repo": "magicuidesign/magicui",
+    "path": "apps/www/registry/magicui/bento-grid.tsx",
+    "license": "MIT",
+    "licenseUrl": "https://github.com/magicuidesign/magicui/blob/main/LICENSE.md",
+    "notice": "Copyright (c) Magic UI"
+  },
+  "sourceUrl": "https://github.com/magicuidesign/magicui/apps/www/registry/magicui/bento-grid.tsx",
+  "propsSchema": [
+    {
+      "name": "columns",
+      "label": "Grid Columns",
+      "type": "number",
+      "defaultValue": 3,
+      "min": 1,
+      "max": 4,
+      "step": 1
+    },
+    {
+      "name": "glassIntensity",
+      "label": "Glass Blur Intensity",
+      "type": "string",
+      "defaultValue": "medium"
+    }
+  ],
+  "bundleKB": 3.87,
+  "createdAt": "2027-01-01T10:30:11.008Z"
+}
